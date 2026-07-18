@@ -8,6 +8,7 @@ import { runDirectGetStats } from "../tools/direct-get-stats.js";
 import { runDirectGetChangeHistory } from "../tools/direct-get-change-history.js";
 import { runDirectGetSearchTerms } from "../tools/direct-get-search-terms.js";
 import { runDirectRenderToXlsx } from "../tools/direct-render-to-xlsx.js";
+import { runYandexDirectAccountBalance } from "../tools/yandex-direct-account-balance.js";
 import { READ_ONLY } from "./_shared.js";
 
 export function registerDirectRead(server: McpServer): void {
@@ -466,5 +467,28 @@ export function registerDirectRead(server: McpServer): void {
         folder: args.folder,
         output_path: args.output_path,
       }),
+  );
+
+  server.registerTool(
+    "yandex_direct_account_balance",
+    {
+      title: "Yandex Direct — Get Account Balance (v4 Live)",
+      description:
+        "Get real-time balance (Amount) for a Yandex Direct client account. Uses Live v4 API because v5 does not return Amount for shared accounts. Returns amount in the client's currency plus notification settings.",
+      inputSchema: {
+        account_id: z
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe("Numeric account id from the accounts table. If omitted, resolves the DIRECT_API default account."),
+        client_login: z
+          .string()
+          .min(1)
+          .describe("Client login, e.g. porg-nqhs6wbe. Required."),
+      },
+      annotations: READ_ONLY,
+    },
+    async (args) => runYandexDirectAccountBalance(args),
   );
 }
