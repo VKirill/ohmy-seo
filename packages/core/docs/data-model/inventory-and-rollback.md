@@ -109,4 +109,5 @@ Removing a Yandex account cascades to its inventory and refresh metadata (`packa
 <!-- lane-pilot:backlinks -->
 ## Referenced by
 
+- [ohmy-seo data model map](../../../../docs/data-model.md)
 - [Core Data Model](../data-model.md)

@@ -64,5 +64,7 @@ Core owns the DDL and connection lifecycle. Workspace repositories and tools per
 <!-- lane-pilot:backlinks -->
 ## Referenced by
 
+- [ohmy-seo data model map](../../../docs/data-model.md)
 - [SQLite Database Access](features/database.md)
 - [MCP Core Overview](overview.md)
+- [Yandex SEO data model](../../yandex-seo/docs/data-model.md)
