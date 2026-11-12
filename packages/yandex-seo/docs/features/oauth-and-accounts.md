@@ -2,7 +2,7 @@
 title: Yandex OAuth and account management
 type: component
 created: 2026-10-16
-updated: 2026-10-16
+updated: 2026-11-12
 status: active
 confidence: medium
 tags: [yandex-seo, oauth, accounts]
@@ -15,6 +15,8 @@ sources:
   - packages/yandex-seo/src/lib/db/oauth-apps-repo.ts
   - packages/yandex-seo/src/lib/db/accounts-repo.ts
   - packages/yandex-seo/src/lib/account-resolver.ts
+  - packages/yandex-seo/src/tools/oauth-list-accounts.ts
+  - packages/yandex-seo/src/lib/api/direct-access.ts
 ---
 # Yandex OAuth and account management
 
@@ -26,9 +28,9 @@ MCP clients can register OAuth apps, connect multiple Yandex accounts, inspect l
 
 ## How it works
 
-1. `register_oauth_app` validates a label, client ID, client secret, and declared scopes, then stores the application; the repository encrypts the secret before insert (`packages/yandex-seo/src/registry/oauth.ts:27-49`, `packages/yandex-seo/src/lib/db/oauth-apps-repo.ts:51-84`).
-2. `start_oauth_flow` checks the app and unused account label, then returns an authorization URL; pending authorization state is not stored by this flow (`packages/yandex-seo/src/tools/oauth-start-flow.ts:10-21`, `packages/yandex-seo/src/lib/oauth/yandex-flow.ts:16-27`).
-3. The operator completes approval in Yandex and calls `complete_oauth_flow` with app label, account label, and code; the tool exchanges the code, probes Yandex Login and Webmaster identity, then saves the account (`packages/yandex-seo/src/tools/oauth-complete-flow.ts:14-57`).
+1. The `register_oauth_app` tool validates a label, client ID, client secret, and declared scopes, then stores the application (`packages/yandex-seo/src/registry/oauth.ts:29-64`). The repository encrypts the secret before insert (`packages/yandex-seo/src/lib/db/oauth-apps-repo.ts:57-66`).
+2. The `start_oauth_flow` tool takes `app_label` and `account_label`; its registry describes the flow as stateless with no pending session (`packages/yandex-seo/src/registry/oauth.ts:105-127`). The handler checks the app and unused account label, then returns an authorization URL (`packages/yandex-seo/src/tools/oauth-start-flow.ts:10-21`). `buildAuthorizeUrl` uses the app's client ID and declared scopes (`packages/yandex-seo/src/lib/oauth/yandex-flow.ts:16-25`).
+3. The operator completes approval in Yandex and calls the `complete_oauth_flow` tool with app label, account label, and code (`packages/yandex-seo/src/registry/oauth.ts:133-165`). Its handler exchanges the code, probes Yandex Login and Webmaster identity, then saves the account (`packages/yandex-seo/src/tools/oauth-complete-flow.ts:14-43`).
 4. The account repository encrypts access and refresh tokens, stores their expiry and scopes, and links the account to the OAuth app (`packages/yandex-seo/src/lib/db/accounts-repo.ts:101-158`).
 5. API tools resolve an explicit account label first, then the default account, otherwise a unique account with the required scope; token retrieval refreshes expired or near-expiry credentials (`packages/yandex-seo/src/lib/account-resolver.ts:6-47`, `packages/yandex-seo/src/lib/oauth/token-broker.ts:21-71`).
 
@@ -40,6 +42,7 @@ MCP clients can register OAuth apps, connect multiple Yandex accounts, inspect l
 | Connect account | App label, unique account label, authorization code; returned code schema allows 6–16 characters | Creates linked account with encrypted tokens and discovered identity | `packages/yandex-seo/src/registry/oauth.ts:103-129`, `packages/yandex-seo/src/tools/oauth-complete-flow.ts:14-57` |
 | Select account | Explicit account, default account, or unique scope-matching account | Resolved account ID or resolution error | `packages/yandex-seo/src/lib/account-resolver.ts:6-47` |
 | Refresh token | Triggered during access-token retrieval when expiry is near | Persists rotated access/refresh tokens and expiry | `packages/yandex-seo/src/lib/oauth/token-broker.ts:21-71`, `packages/yandex-seo/src/lib/db/accounts-repo.ts:185-215` |
+| Inspect Direct access status | `list_accounts` reads active Direct access blocks | Affected accounts include `direct_access_denied` entries with login, denial code/detail, and block/recheck timestamps | `packages/yandex-seo/src/tools/oauth-list-accounts.ts:5-21`, `packages/yandex-seo/src/lib/api/direct-access.ts:109-121` |
 
 ### Failures
 
@@ -48,6 +51,7 @@ MCP clients can register OAuth apps, connect multiple Yandex accounts, inspect l
 - Deleting an OAuth app is rejected while accounts reference it; delete those accounts first (`packages/yandex-seo/src/lib/db/oauth-apps-repo.ts:105-143`).
 - Account resolution fails when no explicit, default, or unique scope-compatible account exists (`packages/yandex-seo/src/lib/account-resolver.ts:18-47`).
 - Token-refresh failure propagates to the API call; concurrent refreshes for the same account share an in-flight promise (`packages/yandex-seo/src/lib/oauth/token-broker.ts:21-71`).
+- Direct access denials are shown only while their six-hour recheck window is active; an immediate successful recheck removes the corresponding entry (`packages/yandex-seo/src/lib/api/direct-access.ts:69-83,87-118`). See [Data model](../data-model.md) for the table lifecycle.
 
 ## Business rules
 
