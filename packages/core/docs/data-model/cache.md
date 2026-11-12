@@ -74,5 +74,6 @@ No scheduled cache cleanup is defined in core. Expired rows count in storage and
 <!-- lane-pilot:backlinks -->
 ## Referenced by
 
+- [ohmy-seo data model map](../../../../docs/data-model.md)
 - [Core Data Model](../data-model.md)
 - [Core Response Cache](../features/cache.md)

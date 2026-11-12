@@ -17,7 +17,7 @@ Built by Lane Pilot from page frontmatter.
 | [Core Response Cache](features/cache.md) | component | active | 2026-10-16 |
 | [SQLite Database Access](features/database.md) | component | active | 2026-10-16 |
 | [Google OAuth and Token Broker](features/google-oauth.md) | component | active | 2026-10-16 |
-| [HTTP, Error Conversion, and Safe JSON](features/http-errors-and-json.md) | component | active | 2026-10-16 |
+| [HTTP, Error Conversion, and Safe JSON](features/http-errors-and-json.md) | component | active | 2026-11-12 |
 | [Secret Encryption and Package Configuration](features/secrets-and-package-config.md) | component | active | 2026-10-16 |
 | [MCP Core Gotchas](gotchas.md) | gotchas | active | 2026-10-16 |
-| [MCP Core Overview](overview.md) | overview | active | 2026-10-16 |
+| [MCP Core Overview](overview.md) | overview | active | 2026-11-12 |

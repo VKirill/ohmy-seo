@@ -2,7 +2,7 @@
 title: MCP Core Overview
 type: overview
 created: 2026-10-16
-updated: 2026-10-16
+updated: 2026-11-12
 status: active
 confidence: medium
 tags: [mcp-core, shared-library, overview]
@@ -28,18 +28,26 @@ sources:
 ---
 # MCP Core Overview
 
-TL;DR: `@ohmy-seo/mcp-core` is the shared TypeScript library for SQLite access, response caching, Google OAuth helpers, secret encryption, HTTP requests, error conversion, and safe JSON parsing. Package code imports its public subpaths; it does not start an MCP server itself (`packages/core/package.json:5-32`, `packages/core/src/index.ts:1-7`).
+TL;DR: `@ohmy-seo/mcp-core` is the shared TypeScript library for SQLite access, response caching, Google OAuth helpers, secret encryption, request helpers, error conversion, and safe JSON parsing; its request helper reports timeouts and connection failures as retryable typed errors. Package code imports its public subpaths; it does not start an MCP server itself (`packages/core/package.json:5-32`, `packages/core/src/http.ts:40-44`, `packages/core/src/errors.ts:113-129`).
 
 ## What it is
 
-This workspace centralizes infrastructure used by the SEO and analytics MCP packages. Its package export map exposes the root API and the `google-oauth`, `cache`, `db`, `http`, `errors`, `crypto`, and `config` subpaths (`packages/core/package.json:5-32`). The root entry re-exports errors, HTTP helpers, JSON parsing, cache, database, and crypto; Google OAuth is a separate subpath (`packages/core/src/index.ts:1-7`, `packages/core/src/google-oauth/index.ts:1-46`).
+This workspace centralizes infrastructure used by the SEO and analytics MCP packages. Its package export map exposes the root API and the `google-oauth`, `cache`, `db`, `http`, `errors`, `crypto`, and `config` subpaths (`packages/core/package.json:5-32`). The root entry re-exports errors, `http.js` and `json-safe.js` helpers, cache, database, and crypto (`packages/core/src/index.ts:1-6`); Google OAuth is a separate subpath (`packages/core/package.json:13-16`, `packages/core/src/google-oauth/index.ts:1-3`).
 
-Consumers include `yandex-seo`, `mutagen`, `xmlstock`, `google-search-console`, `ga4`, `gtm`, and `google-ads`, each declaring `@ohmy-seo/mcp-core` as a workspace dependency (`packages/yandex-seo/package.json:20`, `packages/mutagen/package.json:19`, `packages/xmlstock/package.json:19`, `packages/google-search-console/package.json:17`, `packages/ga4/package.json:18`, `packages/gtm/package.json:18`, `packages/google-ads/package.json:21`).
+Consumers declare `@ohmy-seo/mcp-core` as a workspace dependency:
+
+- `yandex-seo` (`packages/yandex-seo/package.json:2-20`).
+- `mutagen` (`packages/mutagen/package.json:2-20`).
+- `xmlstock` (`packages/xmlstock/package.json:2-19`).
+- `google-search-console` (`packages/google-search-console/package.json:2-17`).
+- `ga4` (`packages/ga4/package.json:2-18`).
+- `gtm` (`packages/gtm/package.json:2-18`).
+- `google-ads` (`packages/google-ads/package.json:2-21`).
 
 ## Stack
 
-- TypeScript ESM, compiled with `tsc` (`packages/core/package.json:4-4`, `packages/core/package.json:38-41`).
-- SQLite via `better-sqlite3`; HTTP via `undici`; runtime validation dependency `zod` (`packages/core/package.json:42-46`).
+- TypeScript ESM, compiled with `tsc` (`packages/core/package.json:5`, `packages/core/package.json:42-44`).
+- SQLite via `better-sqlite3`; `undici` provides fetch; runtime validation dependency `zod` (`packages/core/package.json:47-50`, `packages/core/src/http.ts:1`).
 - Tests use Vitest (`packages/core/package.json:38-46`).
 
 ## Quick start
@@ -54,12 +62,12 @@ From the monorepo root, build the workspace with `pnpm --filter @ohmy-seo/mcp-co
 
 | Import | Purpose |
 |---|---|
-| `@ohmy-seo/mcp-core` | Errors, HTTP, safe JSON, cache, database, crypto, and selected config/cache-registry functions (`packages/core/src/index.ts:1-7`). |
+| `@ohmy-seo/mcp-core` | Errors, `http.js` and `json-safe.js` helpers, cache, database, crypto, and selected config/cache-registry functions (`packages/core/src/index.ts:1-8`). |
 | `@ohmy-seo/mcp-core/google-oauth` | OAuth authorization-code and service-account flows, token broker, scope constants, Google error classification (`packages/core/src/google-oauth/index.ts:1-46`). |
 | `@ohmy-seo/mcp-core/cache` | Cache key, policy, repository, and statistics APIs (`packages/core/src/cache/index.ts:1-4`). |
 | `@ohmy-seo/mcp-core/db` | SQLite connection and migrations (`packages/core/src/db/index.ts:1-2`). |
 | `@ohmy-seo/mcp-core/crypto` | Master-key selection and secret encryption (`packages/core/src/crypto/index.ts:1-2`). |
-| `@ohmy-seo/mcp-core/config`, `/http`, `/errors` | Package config resolver, HTTP request helpers, error utilities (`packages/core/package.json:20-31`). |
+| `@ohmy-seo/mcp-core/config`, `/http`, `/errors` | Package config resolver, request helpers, error utilities (`packages/core/package.json:25-40`). |
 
 ## Where to look next
 
@@ -75,4 +83,5 @@ From the monorepo root, build the workspace with `pnpm --filter @ohmy-seo/mcp-co
 <!-- lane-pilot:backlinks -->
 ## Referenced by
 
+- [Small MCP packages](../../../docs/packages.md)
 - [Google Ads Workspace — Overview](../../google-ads/docs/overview.md)

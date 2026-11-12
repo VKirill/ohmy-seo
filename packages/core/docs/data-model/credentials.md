@@ -122,6 +122,7 @@ Core defines no credential cleanup job. Account and app rows are removed by work
 <!-- lane-pilot:backlinks -->
 ## Referenced by
 
+- [ohmy-seo data model map](../../../../docs/data-model.md)
 - [Core Data Model](../data-model.md)
 - [Google OAuth and Token Broker](../features/google-oauth.md)
 - [Secret Encryption and Package Configuration](../features/secrets-and-package-config.md)
