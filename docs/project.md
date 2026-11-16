@@ -2,7 +2,7 @@
 title: ohmy-seo project map
 type: overview
 created: 2026-10-16
-updated: 2026-10-16
+updated: 2026-11-16
 status: active
 confidence: medium
 tags: [project-map, monorepo]
@@ -24,8 +24,8 @@ TL;DR: This page routes maintainers to the system, package, deployment, and oper
 ## Repository map
 
 - `packages/*` contains local MCP workspaces, with shared infrastructure in `@ohmy-seo/mcp-core` (`pnpm-workspace.yaml:1-3`, `packages/core/package.json:5-32`).
-- `hosting/apps/web` owns the account cabinet and hosted PostgreSQL schema; `hosting/apps/gateway` authenticates hosted MCP requests and starts selected package processes (`hosting/apps/web/src/lib/db.ts:18-114`, `hosting/apps/gateway/src/runtime.ts:22-39`).
-- Docker Compose runs web, gateway, PostgreSQL, and Redis; Angie proxies public requests to loopback ports (`hosting/compose.yml:10-107`, `hosting/deploy/angie/ohmy-seo.ru.conf:1-80`).
+- `hosting/apps/web` owns the account cabinet and hosted PostgreSQL schema; `hosting/apps/gateway` authenticates hosted MCP requests and starts selected package processes (`hosting/apps/web/src/lib/db.ts:18-114`, `hosting/apps/gateway/src/runtime.ts:29-41`).
+- Docker Compose runs web, gateway, PostgreSQL, and Redis; Angie proxies public requests to loopback ports (`hosting/compose.yml:9-109`, `hosting/deploy/angie/ohmy-seo.ru.conf:1-99`).
 
 ## Where to look
 

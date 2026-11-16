@@ -2,7 +2,7 @@
 title: Architecture decisions
 type: decisions
 created: 2026-09-13
-updated: 2026-10-16
+updated: 2026-11-16
 status: active
 confidence: low
 tags: [decisions, oauth, hosting]
@@ -19,7 +19,7 @@ sources:
 
 # Architecture decisions
 
-TL;DR: Hosted login identity, provider data access, and MCP execution are separate concerns; the web app owns durable account state and the gateway materializes tenant-specific package state (`hosting/apps/web/src/lib/db.ts:27-71`, `hosting/apps/gateway/src/tenant.ts:112-179`).
+TL;DR: Hosted login identity, provider data access, and MCP execution are separate concerns; the web app owns durable account state and the gateway materializes tenant-specific package state (`hosting/apps/web/src/lib/db.ts:27-71`, `hosting/apps/gateway/src/tenant.ts:108-215`).
 
 ## ADR 1: Separate cabinet identity from data connections
 
@@ -47,7 +47,7 @@ The existing MCP packages use their own SQLite persistence. The hosted gateway n
 
 ### Decision
 
-Keep provider refresh tokens in PostgreSQL. Materialize access tokens with a server-managed placeholder refresh token into a per-user SQLite database; refresh and rewrite tenant rows from the gateway (`hosting/apps/gateway/src/tenant.ts:112-179`).
+Keep provider refresh tokens in PostgreSQL. Materialize access tokens with a server-managed placeholder refresh token into a per-user SQLite database; refresh and rewrite tenant rows from the gateway (`hosting/apps/gateway/src/tenant.ts:108-215`).
 
 ### Status
 
@@ -55,17 +55,17 @@ Active.
 
 ### Consequences
 
-The gateway synchronizes accounts before runtime startup and on a refresh timer; tenant SQLite is derived state that can be rebuilt from hosted connections (`hosting/apps/gateway/src/runtime.ts:108-153`, `hosting/apps/gateway/src/tenant.ts:112-179`).
+The gateway synchronizes accounts before runtime startup and on a refresh timer; tenant SQLite is derived state that can be rebuilt from hosted connections (`hosting/apps/gateway/src/runtime.ts:149-225`, `hosting/apps/gateway/src/tenant.ts:108-215`).
 
 ## ADR 3: Use stateless Streamable HTTP requests for hosted MCP
 
 ### Context
 
-The gateway caches child package processes by tenant, while the MCP transport is created per incoming request (`hosting/apps/gateway/src/index.ts:88-99`).
+The gateway caches child package processes by tenant, while the MCP transport is created per incoming request (`hosting/apps/gateway/src/index.ts:84-119`).
 
 ### Decision
 
-Create a fresh MCP server and Streamable HTTP transport for each `POST /mcp`; disable transport session IDs and enable JSON responses (`hosting/apps/gateway/src/index.ts:88-99`, `hosting/apps/gateway/src/index.ts:138-141`).
+Create a fresh MCP server and Streamable HTTP transport for each `POST /mcp`; disable transport session IDs and enable JSON responses (`hosting/apps/gateway/src/index.ts:84-119`, `hosting/apps/gateway/src/index.ts:111`).
 
 ### Status
 
@@ -73,4 +73,4 @@ Active.
 
 ### Consequences
 
-`GET /mcp` returns 405 and `DELETE /mcp` returns 204; clients reconnect by sending another POST and the gateway reuses the tenant runtime (`hosting/apps/gateway/src/index.ts:150-157`, `hosting/apps/gateway/src/runtime.ts:95-119`).
+`GET /mcp` returns 405 and `DELETE /mcp` returns 204; clients reconnect by sending another POST and the gateway reuses the tenant runtime (`hosting/apps/gateway/src/index.ts:150-157`, `hosting/apps/gateway/src/runtime.ts:62,149-225`).
