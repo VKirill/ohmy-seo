@@ -10,19 +10,19 @@ Built by Lane Pilot from page frontmatter.
 
 | Page | Type | Status | Updated |
 |---|---|---|---|
-| [ohmy-seo architecture](architecture.md) | architecture | active | 2026-10-16 |
+| [ohmy-seo architecture](architecture.md) | architecture | active | 2026-11-16 |
 | [docs/campaigns/_template/brief.md](campaigns/_template/brief.md) | — | — | — |
 | [docs/campaigns/_template/decomposition.md](campaigns/_template/decomposition.md) | — | — | — |
 | [docs/campaigns/_template/deliverables/README.md](campaigns/_template/deliverables/README.md) | — | — | — |
 | [docs/campaigns/_template/notes.md](campaigns/_template/notes.md) | — | — | — |
 | [docs/campaigns/_template/status.md](campaigns/_template/status.md) | — | — | — |
-| [ohmy-seo data model map](data-model.md) | data-model | active | 2026-10-16 |
-| [Architecture decisions](decisions.md) | decisions | active | 2026-10-16 |
-| [ohmy-seo deployment](deployment.md) | deployment | active | 2026-10-16 |
-| [ohmy-seo gotchas](gotchas.md) | gotchas | active | 2026-10-16 |
+| [ohmy-seo data model map](data-model.md) | data-model | active | 2026-11-16 |
+| [Architecture decisions](decisions.md) | decisions | active | 2026-11-16 |
+| [ohmy-seo deployment](deployment.md) | deployment | active | 2026-11-16 |
+| [ohmy-seo gotchas](gotchas.md) | gotchas | active | 2026-11-16 |
 | [Public website and search metadata](marketing/landing-seo.md) | component | active | 2026-10-16 |
-| [ohmy-seo overview](overview.md) | overview | active | 2026-10-16 |
-| [Small MCP packages](packages.md) | component | active | 2026-10-16 |
+| [ohmy-seo overview](overview.md) | overview | active | 2026-11-16 |
+| [Small MCP packages](packages.md) | component | active | 2026-11-16 |
 | [docs/plans/google-skills/SPEC.md](plans/google-skills/SPEC.md) | — | — | — |
 | [docs/plans/mcp-yandex-seo/API-NOTES.md](plans/mcp-yandex-seo/API-NOTES.md) | — | — | — |
 | [docs/plans/mcp-yandex-seo/ROADMAP.md](plans/mcp-yandex-seo/ROADMAP.md) | — | — | — |
@@ -47,6 +47,7 @@ Built by Lane Pilot from page frontmatter.
 | [docs/plans/phase-3-5-c-csv-upload-pipeline/runs/d42d7a0c728b-2026-05-21T21-52-14-057Z.md](plans/phase-3-5-c-csv-upload-pipeline/runs/d42d7a0c728b-2026-05-21T21-52-14-057Z.md) | — | — | — |
 | [docs/plans/phase-3-5-c-csv-upload-pipeline/SPEC.md](plans/phase-3-5-c-csv-upload-pipeline/SPEC.md) | — | — | — |
 | [docs/plans/phase-3-5-d-yaml-excel-pipeline/d-live-smoke-report.md](plans/phase-3-5-d-yaml-excel-pipeline/d-live-smoke-report.md) | — | — | — |
+| [docs/plans/phase-3-5-d-yaml-excel-pipeline/direct-api-naming-map.md](plans/phase-3-5-d-yaml-excel-pipeline/direct-api-naming-map.md) | — | — | — |
 | [docs/plans/phase-3-5-d-yaml-excel-pipeline/final-report.md](plans/phase-3-5-d-yaml-excel-pipeline/final-report.md) | — | — | — |
 | [docs/plans/phase-3-5-d-yaml-excel-pipeline/README.md](plans/phase-3-5-d-yaml-excel-pipeline/README.md) | — | — | — |
 | [docs/plans/phase-3-5-d-yaml-excel-pipeline/SPEC.md](plans/phase-3-5-d-yaml-excel-pipeline/SPEC.md) | — | — | — |
@@ -56,7 +57,7 @@ Built by Lane Pilot from page frontmatter.
 | [docs/plans/pipeline-hardening-v2/SPEC.md](plans/pipeline-hardening-v2/SPEC.md) | — | — | — |
 | [docs/plans/seo-parsers-phase-2/SPEC.md](plans/seo-parsers-phase-2/SPEC.md) | — | — | — |
 | [docs/plans/seo-parsers-phase-2/SPEC.v2.md](plans/seo-parsers-phase-2/SPEC.v2.md) | — | — | — |
-| [ohmy-seo project map](project.md) | overview | active | 2026-10-16 |
+| [ohmy-seo project map](project.md) | overview | active | 2026-11-16 |
 | [docs/specs/fix-direct-pipeline.md](specs/fix-direct-pipeline.md) | — | — | — |
 
 ## Workspace docs

@@ -2,7 +2,7 @@
 title: Small MCP packages
 type: component
 created: 2026-10-16
-updated: 2026-10-16
+updated: 2026-11-16
 status: active
 confidence: medium
 tags: [packages, mcp, mutagen, roistat, xmlstock]
@@ -28,7 +28,7 @@ sources:
 
 # Small MCP packages
 
-TL;DR: Mutagen, Roistat, and XMLStock are independent stdio MCP packages that use `@ohmy-seo/mcp-core` for shared infrastructure; the hosted gateway optionally runs Mutagen and XMLStock as platform-funded services (`packages/mutagen/package.json:15-20`, `packages/roistat/package.json:15-18`, `packages/xmlstock/package.json:18-20`, `hosting/apps/gateway/src/runtime.ts:34-39`).
+TL;DR: Mutagen, Roistat, and XMLStock are independent stdio MCP packages that use `@ohmy-seo/mcp-core` for shared infrastructure; the hosted gateway optionally runs Mutagen and XMLStock as platform-funded services (`packages/mutagen/package.json:15-20`, `packages/roistat/package.json:15-18`, `packages/xmlstock/package.json:18-20`, `hosting/apps/gateway/src/runtime.ts:38-41`).
 
 ## Purpose
 
@@ -101,7 +101,7 @@ Failures: missing credentials stop startup; upstream response errors are classif
 
 ## Gotchas
 
-- Hosted Mutagen and XMLStock are platform-funded and start only when `ENABLE_SHARED_SERP=true` (`hosting/apps/gateway/src/runtime.ts:34-39`, `hosting/apps/gateway/src/runtime.ts:58-94`).
+- Hosted Mutagen and XMLStock are platform-funded and start only when `ENABLE_SHARED_SERP=true` (`hosting/apps/gateway/src/runtime.ts:38-41`, `hosting/apps/gateway/src/runtime.ts:67-110`).
 - `ROISTAT_PROJECT_ID` is optional for project listing and required by project-specific API methods unless provided in tool input (`packages/roistat/src/client.ts:23-30`, `packages/roistat/src/index.ts:39-82`).
 
 ## Related pages

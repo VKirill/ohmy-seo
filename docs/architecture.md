@@ -2,7 +2,7 @@
 title: ohmy-seo architecture
 type: architecture
 created: 2026-10-16
-updated: 2026-10-16
+updated: 2026-11-16
 status: active
 confidence: medium
 tags: [architecture, mcp, monorepo]
@@ -26,7 +26,7 @@ sources:
 
 # ohmy-seo architecture
 
-TL;DR: Local MCP package processes share infrastructure through `@ohmy-seo/mcp-core`; hosted requests pass through the web-managed account store and a gateway that starts those compiled package processes per tenant (`packages/core/package.json:5-32`, `hosting/apps/gateway/src/runtime.ts:95-153`).
+TL;DR: Local MCP package processes share infrastructure through `@ohmy-seo/mcp-core`; hosted requests pass through the web-managed account store and a gateway that starts those compiled package processes per tenant (`packages/core/package.json:5-32`, `hosting/apps/gateway/src/runtime.ts:149-225`).
 
 ## System context and containers
 
@@ -52,21 +52,21 @@ C4Container
     Rel(packages, core, "Imports shared services")
 ```
 
-The workspace dependency is declared by pnpm's `packages/*` glob; each major MCP workspace declares `@ohmy-seo/mcp-core`, and the hosted gateway launches built package entry points (`pnpm-workspace.yaml:1-3`, `packages/ga4/package.json:15-18`, `packages/gtm/package.json:18-22`, `hosting/apps/gateway/src/runtime.ts:22-31`). The web, gateway, PostgreSQL, and Redis services are composed together; the gateway also mounts the tenant volume (`hosting/compose.yml:10-107`).
+The workspace dependency is declared by pnpm's `packages/*` glob; each major MCP workspace declares `@ohmy-seo/mcp-core`, and the hosted gateway launches built package entry points (`pnpm-workspace.yaml:1-3`, `packages/ga4/package.json:15-18`, `packages/gtm/package.json:18-22`, `hosting/apps/gateway/src/runtime.ts:20-41`). The web, gateway, PostgreSQL, and Redis services are composed together; the gateway also mounts the tenant volume (`hosting/compose.yml:10-109`).
 
 ## Runtime request path
 
 1. A hosted client sends a bearer key to `POST /mcp`; request security applies no-store headers, origin checks, and a per-IP window limiter (`hosting/apps/gateway/src/index.ts:17-24`, `hosting/apps/gateway/src/request-security.ts:20-31`).
-2. The gateway hashes and resolves the API key to a user. Missing keys return 401, invalid keys 403, database failure 503, and per-user limit rejection 429 (`hosting/apps/gateway/src/index.ts:48-85`, `hosting/apps/gateway/src/tenant.ts:193-218`).
-3. The gateway synchronizes fresh account tokens, writes them into that user's SQLite database, and starts only packages required by connected providers; shared SERP packages require `ENABLE_SHARED_SERP=true` (`hosting/apps/gateway/src/runtime.ts:49-56`, `hosting/apps/gateway/src/runtime.ts:108-153`, `hosting/apps/gateway/src/tenant.ts:112-179`).
-4. The MCP server exposes the package tools that pass the gateway allowlist. Tool calls are policy-checked, dispatched to the owning child, and logged without user arguments or provider response text (`hosting/apps/gateway/src/tool-policy.ts:4-49`, `hosting/apps/gateway/src/runtime.ts:169-189`, `hosting/apps/gateway/src/tool-log.ts:1-32`).
+2. The gateway hashes and resolves the API key to a user. Missing keys return 401, invalid keys 403, database failure 503, and per-user limit rejection 429 (`hosting/apps/gateway/src/index.ts:48-82`, `hosting/apps/gateway/src/tenant.ts:308-319`).
+3. The gateway synchronizes fresh account tokens, writes them into that user's SQLite database, and starts only packages required by connected providers; shared SERP packages require `ENABLE_SHARED_SERP=true`. When reusing a tenant runtime, `getRuntime` respawns any child process removed after a transport close (`hosting/apps/gateway/src/runtime.ts:38-41`, `hosting/apps/gateway/src/runtime.ts:67-74`, `hosting/apps/gateway/src/runtime.ts:119-225`, `hosting/apps/gateway/src/tenant.ts:108-215`).
+4. The MCP server exposes the package tools that pass the gateway allowlist. Tool calls are policy-checked, dispatched to the owning child, and logged without user arguments or provider response text; child exits or responses exceeding 16 MiB (`MAX_RESPONSE_BYTES`) remove the child from `rt.clients` and surface `GatewayUserError` verbatim (`hosting/apps/gateway/src/tool-policy.ts:4-44`, `hosting/apps/gateway/src/runtime.ts:17,44-46,87,229-257`, `hosting/apps/gateway/src/index.ts:102-106`, `hosting/apps/gateway/src/tool-log.ts:1-39`).
 
 ## HTTP routes
 
 | Method and path | Caller and behavior | Failure behavior |
 |---|---|---|
 | `GET /healthz` | Container/orchestrator probe; no API-key authentication; runs `SELECT 1` against PostgreSQL (`hosting/apps/gateway/src/index.ts:25-32`). | Returns 503 and `{ok:false}` if the database query fails (`hosting/apps/gateway/src/index.ts:27-31`). |
-| `POST /mcp` | MCP client; requires a bearer API key or `x-api-key`, then handles one stateless Streamable HTTP request (`hosting/apps/gateway/src/index.ts:34-53`, `hosting/apps/gateway/src/index.ts:88-153`). | Missing key 401; invalid/revoked key 403; auth backend 503; rate limit 429; malformed JSON 400; oversized body 413 (`hosting/apps/gateway/src/index.ts:50-85`, `hosting/apps/gateway/src/index.ts:115-124`, `hosting/apps/gateway/src/index.ts:159-161`). |
+| `POST /mcp` | MCP client; requires a bearer API key or `x-api-key`, then handles one stateless Streamable HTTP request (`hosting/apps/gateway/src/index.ts:34-57`, `hosting/apps/gateway/src/index.ts:84-147`). | Missing key 401; invalid/revoked key 403; auth backend 503; rate limit 429; malformed JSON 400; oversized body 413 (`hosting/apps/gateway/src/index.ts:50-82`, `hosting/apps/gateway/src/index.ts:125-134`, `hosting/apps/gateway/src/index.ts:159-161`). |
 | `GET /mcp` | MCP client transport probe; no API-key authentication (`hosting/apps/gateway/src/index.ts:150-156`). | Returns 405 because the endpoint is stateless (`hosting/apps/gateway/src/index.ts:150-156`). |
 | `DELETE /mcp` | Stateless transport cleanup probe; no API-key authentication (`hosting/apps/gateway/src/index.ts:157`). | Returns 204; there is no resumable session to delete (`hosting/apps/gateway/src/index.ts:150-157`). |
 
