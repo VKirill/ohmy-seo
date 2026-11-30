@@ -1,0 +1,74 @@
+{
+  "generated_at": "2026-08-03T08:22:54.272698+00:00",
+  "tools": {
+    "claude": {
+      "present": true,
+      "path": "/home/ubuntu/.local/bin/claude",
+      "version": "2.1.220 (Claude Code)",
+      "required": true
+    },
+    "agy": {
+      "present": true,
+      "binary_present": true,
+      "model_present": true,
+      "agent_present": true,
+      "path": "/home/ubuntu/.local/bin/agy",
+      "version": "1.1.10",
+      "required": false,
+      "unavailable_reason": null
+    },
+    "grok": {
+      "present": true,
+      "binary_present": true,
+      "path": "/home/ubuntu/.local/bin/grok",
+      "version": "grok 0.2.118 (1e1687c1cf) [stable]",
+      "required": false,
+      "unavailable_reason": null
+    },
+    "qwen": {
+      "present": true,
+      "binary_present": true,
+      "path": "/home/ubuntu/.npm-global/bin/qwen",
+      "version": "0.21.4",
+      "required": false,
+      "unavailable_reason": null
+    },
+    "kimi": {
+      "present": true,
+      "binary_present": true,
+      "path": "/home/ubuntu/.kimi-code/bin/kimi",
+      "version": "0.29.2",
+      "required": false,
+      "unavailable_reason": null
+    },
+    "bubblewrap": {
+      "present": true,
+      "operational": true,
+      "resolver_operational": true,
+      "path": "/usr/bin/bwrap",
+      "version": null,
+      "required": false
+    },
+    "codex": {
+      "present": true,
+      "path": "/home/ubuntu/.local/bin/codex",
+      "version": "codex-cli 0.146.0",
+      "required": false
+    }
+  },
+  "profile": "full",
+  "lanes": {
+    "fast_write": "cursor",
+    "main_write": "cursor",
+    "review": "codex",
+    "emergency_write": "codex"
+  },
+  "notes": [],
+  "pm": "claude",
+  "writer": {
+    "provider": "cursor",
+    "model": "cursor-grok-4.6-medium-fast",
+    "reasoning_effort": "medium",
+    "service_tier": "fast"
+  }
+}
