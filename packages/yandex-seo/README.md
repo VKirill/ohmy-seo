@@ -1,17 +1,12 @@
-# mcp-yandex-seo v0.6.0
+# mcp-yandex-seo v0.8.0
 
-MCP server for Claude Code providing 19 tools for Russian-language SEO via Yandex Webmaster,
-Metrika, Direct, and Mutagen. Multi-account OAuth management: register one or more OAuth apps,
-connect Yandex accounts via Authorization Code flow, and all domain tools resolve the right token
-automatically. Secrets are encrypted in a local SQLite database using AES-256-GCM.
+MCP server (`@ohmy-seo/yandex-seo`) providing **67 tools** for Russian-language SEO & PPC management across Yandex Direct (combinatorial ЕПК, PPC analytics & audits, safe bid/keyword/waste operators), Yandex Metrika (goals, Direct traffic behavioral reports, cross-platform tracking reconciliation), and Yandex Webmaster. Multi-account OAuth management: register one or more OAuth apps, connect Yandex accounts via Authorization Code flow, and resolve tokens automatically. Secrets are encrypted in a local SQLite database using AES-256-GCM.
 
-v0.5 replaces six narrow domain tools with three generic API gateways (`yandex_metrika_api`,
-`yandex_webmaster_api`, `yandex_direct_api`) that accept any endpoint + method + params/body,
-covering ~100% of each Yandex API instead of the former ~10%. See migration table below.
-
-v0.6 adds `mutagen_api` — a generic gateway to the full Mutagen.ru API covering all 23 SERP
-report types, keyword analytics, balance checks, and projects. See
-`~/.claude/skills/mutagen/references/cookbook.md` for ready-to-run recipes.
+For full PPC analyst playbooks, routing matrix, API quirks, and turnkey CLI scripts (`triage-drop.mjs`, `audit-bids.mjs`, `cleanup-waste.mjs`, `client-report.mjs`, `account-audit.mjs`), see:
+- [Yandex MCP agent skill (`skills/ohmy-seo-mcp`)](../../skills/ohmy-seo-mcp/SKILL.md)
+- [PPC Analyst Playbooks](../../skills/ohmy-seo-mcp/references/analyst-playbooks.md)
+- [Yandex Direct API Quirks](../../skills/ohmy-seo-mcp/references/yandex-direct-api-quirks.md)
+- [Package docs (`docs/index.md`)](docs/index.md)
 
 ## Prerequisites
 
@@ -87,20 +82,50 @@ yandex_webmaster_api({
 
 You can omit `account` if only one account exists or one is marked as default.
 
-## All 19 tools
+## Tools overview (67 registered tools)
 
-### OAuth management (8 tools)
+### PPC Analyst, Diagnostic & Reference Tools (11 new tools, read-only)
 
 | Tool | What it does |
 |---|---|
-| `list_oauth_apps` | List registered OAuth apps (no secrets shown) |
-| `register_oauth_app` | Register a new Yandex OAuth app with encrypted client_secret |
-| `delete_oauth_app` | Delete an app (blocked if accounts are attached) |
-| `list_accounts` | List connected accounts with scope and expiry info |
-| `start_oauth_flow` | Build the Yandex authorize URL for a given app + account label |
-| `complete_oauth_flow` | Exchange 7-char OOB code for tokens, save encrypted |
-| `delete_account` | Remove an account from the local database |
-| `set_default_account` | Mark one account as default for tools that resolve automatically |
+| `yandex_direct_account_health` | First-step cabinet snapshot: active/paused campaigns, tight budgets (`< 5× AvgCpc` or `>= 85%` cap), rejected ads, `RARELY_SERVED` groups, negative bid modifiers, 7d changes, `SPEND_DROP` alerts |
+| `yandex_direct_analytics` | High-level Reports v5 analytics with 11 presets (`campaigns`, `keywords`, `search_queries`, `goals`, `slots_devices`, `placements`, `geo`, `demographics`, `day_of_week`, `ads`, `executive_summary`), currency conversion, `by_goal`, filtering, and `top_n` |
+| `yandex_direct_compare_periods` | Period-over-period comparison (`last_7_vs_prev_7`, `last_14_vs_prev_14`, `yesterday_vs_prev_7_avg`, `custom`) across 8 dimensions with optional daily normalization and ranked `top_drops` / `top_gains` |
+| `yandex_direct_waste_audit` | 4-bucket spend leakage audit (zero-conversion search queries, RSYa placements, keywords, segments), `RARELY_SERVED` groups, and remaining `ExcludedSites` capacity (max 1,000/campaign) |
+| `yandex_direct_audit_bids` | AuctionBids traffic-volume coverage audit (`need100`/`need95`/`need85`, parked & overpaid detection, 7d spend join) with read-only `propose_changes` for `yandex_direct_set_bids` |
+| `yandex_direct_get_bids` | Live keyword bids enriched with `AuctionBids` forecast tiers and keyword phrase text (auto-chunked & paginated) |
+| `yandex_direct_audit_keywords` | Keyword hygiene audit: duplicates, cross-group/cross-campaign cannibalization, self-blocking negatives, inline conflicts, `RARELY_SERVED`, and `---autotargeting` status |
+| `yandex_direct_audit_creatives` | Creative audit across `v501`/`v5`: rejected/moderation issues, `StatusClarification`, missing sitelinks/callouts/images/videos, and URL/UTM hygiene |
+| `yandex_direct_list_retargeting` | List Direct retargeting and Yandex Audience lists (`/json/v5/retargetinglists`) |
+| `yandex_direct_list_clients` | Discover agency sub-clients (`AgencyClients.get`) with automatic `Clients.get` fallback and `archived` / `query` filters |
+| `yandex_direct_dictionaries` | Query `Currencies`, `GeoRegions` (with resolved parent chains), `TimeZones`, `Interests`, `AudienceCriteriaTypes`, `Sitelinks`, and `AdExtensions` |
+
+### Direct Bid, Keyword & Waste Operators (4 new tools, dry-run by default)
+
+| Tool | What it does |
+|---|---|
+| `yandex_direct_set_bids` | Manual (`set`) or volume-based (`set_auto`) keyword/group/campaign bids via `KeywordBids.set` / `setAuto`, with `max_increase_factor` guard, dry-run preview (`confirm: false`), and `acknowledge_live` |
+| `yandex_direct_manage_keywords` | Bulk `add` (with pre-flight deduplication and optional initial bid), `suspend`, `resume`, or `delete` (dry-run on `confirm: false`; `acknowledge_live` on `delete`) |
+| `yandex_direct_negative_keyword_sets` | Read (`mode: "get"`, ungated) or manage shared `NegativeKeywordSharedSets` (`add`, `append`, `replace`, `delete`, `attach`), sanitizing dot-letter traps and enforcing the 20,000-char limit |
+| `yandex_direct_excluded_sites` | Read (`mode: "get"`, ungated) or safely edit `ExcludedSites` (`append`, `remove`, `replace`) across ЕПК (`v501`) and classic (`v5`) campaigns with the 1,000-site cap guard |
+
+### Metrika Analytics & Cross-Platform Reconciliation (3 new tools, read-only)
+
+| Tool | What it does |
+|---|---|
+| `yandex_metrika_list_goals` | List and filter goals on a Metrika counter via Management v1 |
+| `yandex_metrika_direct_report` | Stat v1 behavioral (`visits`, `bounceRate`, `pageDepth`, `avgVisitDurationSeconds`) and per-goal conversion report for Direct traffic across 6 slices (`date`, `campaign`, `landing_page`, `device`, `geo`, `goal`) |
+| `yandex_direct_metrika_reconcile` | Reconcile Direct clicks/conversions against Metrika visits/goals (auto-resolving linked `CounterIds`), detecting `TRACKING_CLIFF_DETECTED` and `ZERO_METRIKA_VISITS` anomalies |
+
+### Upgraded Existing Direct Tools
+
+- **Read & Reports (`direct-read.ts`, `direct-read-extra.ts`)**: `yandex_direct_list_adgroups`, `yandex_direct_list_ads`, and `yandex_direct_list_keywords` now use `fetchDirectPaginated` (auto-chunking `CampaignIds` by 10, `AdGroupIds` by 1,000, `Ids` by 10,000, plus `LimitedBy` pagination); `list_adgroups` includes `ServingStatus` and `list_ads` supports `api_version: "v501"` for `ResponsiveAd`; `yandex_direct_get_campaign_details` adds `include_negative_keywords` and `include_excluded_sites` flags plus `api_version: "auto"`; `yandex_direct_get_stats` and `yandex_direct_get_search_terms` add `goals`, `attribution_models`, `currency_units` / server-side `aggregate` & waste filters, and deterministic `report_name` hashing.
+- **Budgets & Bid Modifiers (`direct-write.ts`)**: `yandex_direct_update_budgets` adds per-campaign batch `updates[]`, currency units (`weekly_budget` / `daily_budget`), `WeeklySpendLimit` updates that preserve `PlacementTypes` and strategy parameters, currency-floor checks, `DailyBudget` 10179 deprecation warnings, and `dry_run` / `confirm: false` previews; `yandex_direct_set_bid_modifiers` adds `types` (defaulting to ЕПК types or `["ALL"]`) and `only_negative: true` filtering on `mode: "get"` via `fetchDirectPaginated`.
+
+### Core Direct Creation, Editing, Bundles, Gateways, Inventory, OAuth & Cache
+
+- **Direct creation, editing & lifecycle (19 additional write tools + 2 bundle tools)**: `create_campaign`, `create_adgroup`, `create_ad_unified`, `upload_image`, `upload_video`, `create_sitelinks_set`, `create_promo_extension`, `update_campaign`, `update_adgroup`, `update_adgroup_autotargeting`, `update_ad`, `set_placements`, `negative_keywords_add`, `link_metrika_goals` *(legacy classic only)*, `feeds`, `pause_campaigns`, `resume_campaigns`, `moderate_ads`, `delete_campaigns`, `upload_campaign_bundle`, `upload_from_yaml`, plus `yandex_direct_render_to_xlsx` in `direct-read`.
+- **OAuth management (8 tools)**: `list_oauth_apps`, `register_oauth_app`, `delete_oauth_app`, `list_accounts`, `start_oauth_flow`, `complete_oauth_flow`, `delete_account`, `set_default_account`.
 
 ### Inventory (4 tools)
 
@@ -125,43 +150,24 @@ returns immediately with the stale rows and triggers an async refresh in the bac
 **force_refresh:** every cacheable tool accepts `force_refresh: true` to bypass cache read and
 overwrite the entry. Use when upstream data is known to have changed.
 
-### Yandex API (4 tools)
+### Yandex API Gateways (3 tools)
 
 | Tool | What it does |
 |---|---|
 | `yandex_metrika_api` | Generic gateway to any Yandex Metrika endpoint (GET cached, POST/PUT/DELETE invalidate) |
 | `yandex_webmaster_api` | Generic gateway to any Yandex Webmaster endpoint |
-| `yandex_direct_api` | Generic gateway to any Yandex Direct v5 endpoint (Bearer auth + optional `client_login`) |
-| `mutagen_competition` | Keyword competition score 1–25 + CPC estimate for phrases via Mutagen |
+| `yandex_direct_api` | Generic gateway to any Yandex Direct v5/v501 endpoint (Bearer auth + optional `client_login`) |
 
-All three generic tools accept `endpoint`, `method` (default GET), `params`, `body`,
-`account`, and `force_refresh`. `yandex_direct_api` additionally accepts `client_login` for
-agency sub-client access.
+All three generic tools accept `endpoint`, `method` (default GET), `params`, `body`, `account`, and `force_refresh`. `yandex_direct_api` additionally accepts `client_login` for agency sub-client access.
 
-**GET responses are cached** with TTL `MCP_YANDEX_SEO_CACHE_TTL_API` (default 3600 s).
-POST/PUT/DELETE bypass the cache and automatically invalidate related GET entries.
+**GET responses are cached** with TTL `MCP_YANDEX_SEO_CACHE_TTL_API` (default 3600 s). POST/PUT/DELETE bypass the cache and automatically invalidate related GET entries.
 
-**Endpoint catalog:** full lists of endpoints, parameters, and usage examples live in skill
-files on this machine:
-- `~/.claude/skills/yandex-metrica/` — Yandex Metrika API (cookbook.md)
-- `~/.claude/skills/yandex-webmaster/` — Yandex Webmaster API (cookbook.md)
-- `~/.claude/skills/yandex-direct/` — Yandex Direct API v5 (cookbook.md, Reports lifecycle)
+## Logging & Diagnostics
 
-### Mutagen API (1 tool)
-
-| Tool | What it does |
-|---|---|
-| `mutagen_api` | Generic gateway to the full Mutagen.ru API: all 23 SERP report types, keyword analytics, balance, projects. Handles async polling automatically. |
-
-`mutagen_api` accepts `method` (e.g. `'balance'`, `'serp.report'`, `'check_key'`), `params`
-(method-specific key-value object), `poll_timeout_sec` (default 60), and `force_refresh`.
-
-**Subscription note:** SERP reports (`method: 'serp.report'`) require a paid Mutagen
-subscription. Without it, calls return `error_id=111`. Free-tier methods: `balance`,
-`check_key`, `progects`.
-
-**Cookbook:** `~/.claude/skills/mutagen/references/cookbook.md` — ready-to-run recipes for
-all 23 report types, async polling patterns, and pitfalls.
+All analytical, batch, report, and operator modules emit structured diagnostics **exclusively to `stderr`** via level-gated loggers (`createStderrLogger` / `logDiag` / `logMetrika`) so `stdout` remains clean for MCP JSON-RPC over stdio:
+- `LOG_LEVEL=debug|info|warn|error|silent` controls log verbosity (defaults: `info` in `direct-batch` / tools, `warn` in `direct-reports` / `metrika-analytics`).
+- `DEBUG=1` or `DEBUG=true` or `DEBUG=*` (or component names such as `direct-reports` / `metrika`) enables `debug` logs.
+- Sensitive keys (`token`, `secret`, `password`, `authorization`, `api_key`, `raw_body`) are automatically redacted before writing to `stderr`.
 
 ## Smart routing
 
@@ -253,7 +259,7 @@ Without `SMOKE_ACCESS_TOKEN` the runner prints the authorize URL and exits clean
 
 ## Roadmap
 
-See [docs/plans/mcp-yandex-seo/ROADMAP.md](docs/plans/mcp-yandex-seo/ROADMAP.md) for upcoming
+See [docs/plans/mcp-yandex-seo/ROADMAP.md](../../docs/plans/mcp-yandex-seo/ROADMAP.md) for upcoming
 versions:
 
 - v0.3 — Inventory cache (list_sites, find_property, list_counters) ✓ done

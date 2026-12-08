@@ -4,9 +4,9 @@ ohmy-seo is a monorepo of Model Context Protocol (MCP) servers that let AI clien
 
 ## What it does
 
-- Connects to Yandex Direct, Metrika, Webmaster, Google Search Console, GA4, Tag Manager, Google Ads, Mutagen, XMLStock, and Roistat.
+- Connects to Yandex Direct (including an AI-native PPC analyst toolkit: account health snapshots, 11 preset reports, period comparisons, 4-bucket spend waste audits, AuctionBids coverage, keyword/creative hygiene, and safe dry-run bid/keyword/negative-set/excluded-site operators), Yandex Metrika (goal discovery, Direct traffic behavioral/conversion reports, and Direct↔Metrika tracking cliff reconciliation), Webmaster, Google Search Console, GA4, Tag Manager, Google Ads, Mutagen, XMLStock, and Roistat.
 - Lets MCP clients read account data and perform supported changes through package tools and the hosted gateway's policy gates.
-- Provides a web cabinet for OAuth account connections and hosted MCP API keys.
+- Provides a web cabinet for OAuth account connections, hosted MCP API keys, and turnkey analyst CLI scripts ([`skills/ohmy-seo-mcp/scripts/`](skills/ohmy-seo-mcp/scripts/)) over Streamable HTTP or local stdio.
 
 ## Quick start
 

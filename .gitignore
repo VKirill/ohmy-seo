@@ -29,6 +29,8 @@ vendor/
 # Local working artifacts / ad-hoc probes / data exports — never in the public repo
 reports/
 scripts/
+!skills/ohmy-seo-mcp/scripts/
+!skills/ohmy-seo-mcp/scripts/**
 **/docs/plans/*/runs/
 docs/plans/*/runs/
 

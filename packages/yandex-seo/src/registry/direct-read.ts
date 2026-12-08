@@ -141,22 +141,22 @@ export function registerDirectRead(server: McpServer): void {
     {
       title: "Yandex Direct — List Ads",
       description:
-        "List Yandex Direct ads within ad groups (TGO and RSYa types). " +
-        "Returns Id, AdGroupId, CampaignId, Status, State, Type, and ad-type-specific fields " +
-        "(Title, Title2, Text, Href, DisplayUrlPath for text ads; Title, Title2, Text, Href, AdImageHash for text-image ads). " +
-        "Use 'ad_group_ids' (required) to specify parent ad groups, 'campaign_ids' as an optional alternative filter, " +
-        "'states' to filter by ad state, 'statuses' for moderation status " +
-        "(DRAFT, MODERATION, ACCEPTED, REJECTED), 'ids' for specific ad IDs, " +
-        "'types' for ad types (TEXT_AD, TEXT_IMAGE_AD, etc.), and 'limit' to cap the result set (default 100, max 10000).",
+        "List Yandex Direct ads within ad groups or campaigns (v5 TGO/RSYa or v501 ЕПК ResponsiveAd). " +
+        "Provide at least one filter: 'ad_group_ids', 'campaign_ids', or 'ids'. " +
+        "Set api_version='v501' to fetch ЕПК ResponsiveAd fields (Titles, Texts, Href, AdImageHashes, SitelinkSetId, AdExtensionIds, VideoExtensionIds, BusinessId); " +
+        "api_version='v5' (default) fetches TextAd and TextImageAd fields. " +
+        "Returns Id (as string), AdGroupId, CampaignId, Status, State, Type, StatusClarification, and ad-type-specific fields.",
       inputSchema: {
         ad_group_ids: z
           .array(z.number())
           .min(1)
-          .describe("Parent ad group IDs to filter ads by (required)"),
+          .optional()
+          .describe("Parent ad group IDs to filter ads by (optional if campaign_ids or ids is provided)"),
         campaign_ids: z
           .array(z.number())
+          .min(1)
           .optional()
-          .describe("Parent campaign IDs as an optional additional filter (optional)"),
+          .describe("Parent campaign IDs to filter ads by (optional if ad_group_ids or ids is provided)"),
         states: z
           .array(z.string())
           .optional()
@@ -168,10 +168,14 @@ export function registerDirectRead(server: McpServer): void {
         types: z
           .array(z.string())
           .optional()
-          .describe("Filter by ad type, e.g. TEXT_AD, TEXT_IMAGE_AD (optional)"),
+          .describe("Filter by ad type, e.g. TEXT_AD, TEXT_IMAGE_AD, RESPONSIVE_AD (optional)"),
         ids: AdIds.optional().describe(
           "Filter by specific ad IDs as strings of digits (optional). Combinatorial Ids exceed JS Number precision — never pass JSON numbers.",
         ),
+        api_version: z
+          .enum(["v5", "v501"])
+          .default("v5")
+          .describe("v5 → TextAd / TextImageAd (default); v501 → ResponsiveAd (ЕПК)"),
         limit: z
           .number()
           .int()
@@ -200,6 +204,7 @@ export function registerDirectRead(server: McpServer): void {
         statuses: args.statuses,
         types: args.types,
         ids: args.ids,
+        api_version: args.api_version,
         limit: args.limit,
         account: args.account,
         client_login: args.client_login,
@@ -211,21 +216,23 @@ export function registerDirectRead(server: McpServer): void {
     {
       title: "Yandex Direct — List Keywords",
       description:
-        "List Yandex Direct keywords (active phrases) within ad groups. " +
+        "List Yandex Direct keywords (active phrases) within ad groups or campaigns. " +
+        "Provide at least one filter: 'ad_group_ids', 'campaign_ids', or 'ids'. " +
         "Returns Id, AdGroupId, CampaignId, Keyword, State, Status, and ServingStatus for each matching keyword. " +
-        "Use 'ad_group_ids' (required) to specify parent ad groups, 'campaign_ids' as an optional additional filter, " +
-        "'states' to filter by keyword state (ON, OFF, SUSPENDED, ARCHIVED), 'statuses' for moderation status " +
-        "(DRAFT, MODERATION, ACCEPTED, REJECTED), 'ids' for specific keyword IDs, " +
-        "'keyword_text' for exact phrase match, and 'limit' to cap the result set (default 100, max 10000).",
+        "Use 'states' to filter by keyword state (ON, OFF, SUSPENDED, ARCHIVED), 'statuses' for moderation status " +
+        "(DRAFT, MODERATION, ACCEPTED, REJECTED), 'keyword_text' for exact phrase match, " +
+        "and 'limit' to cap the result set (default 100, max 10000).",
       inputSchema: {
         ad_group_ids: z
           .array(z.number())
           .min(1)
-          .describe("Parent ad group IDs to filter keywords by (required)"),
+          .optional()
+          .describe("Parent ad group IDs to filter keywords by (optional if campaign_ids or ids is provided)"),
         campaign_ids: z
           .array(z.number())
+          .min(1)
           .optional()
-          .describe("Parent campaign IDs as an optional additional filter (optional)"),
+          .describe("Parent campaign IDs to filter keywords by (optional if ad_group_ids or ids is provided)"),
         states: z
           .array(z.enum(["ON", "OFF", "SUSPENDED", "ARCHIVED"]))
           .optional()
@@ -282,21 +289,21 @@ export function registerDirectRead(server: McpServer): void {
       title: "Yandex Direct — Get Stats Report (Reports v5)",
       description:
         "Fetches performance statistics from Yandex Direct using the Reports v5 API (POST with polling). " +
+        "Prefer yandex_direct_analytics for standard preset analytics; use this tool when you need custom FieldNames or ReportType. " +
         "The API may respond with 201/202 while the report is being built server-side — this tool polls " +
         "automatically, at most once per 10 s per report as Direct requires (error 56 is retried), for up to 90 s. " +
         "If the report is still building after that, it returns pending: true with retry_after_ms — wait that long and repeat the call " +
         "with the same report_name and the same parameters: Direct keeps building that report and returns it once ready. " +
-        "A new report_name orders a new report that starts building from scratch, so a slow report never finishes that way; " +
-        "keep one report_name per set of parameters: Direct does not reject the same name with other parameters, it builds a different report. " +
-        "Returns parsed rows (one object per row) plus raw TSV, attempt count, and total wait time. " +
-        "Use field_names to select metrics (Date, CampaignId, Impressions, Clicks, Cost, Conversions, Ctr, AvgCpc, etc.). " +
-        "Use selection_criteria to filter by CampaignIds, AdGroupIds, or add Filter arrays. " +
+        "report_name is optional (omitting it derives a stable deterministic name from the request). " +
+        "Supports Metrika goals (per-goal Conversions_<goalId> / Revenue_<goalId> columns), attribution_models, " +
+        "currency_units (micros → currency units), and include_tsv (default false). " +
         "For custom date ranges pass date_range_type='CUSTOM_DATE' with date_from and date_to (YYYY-MM-DD).",
       inputSchema: {
         report_name: z
           .string()
           .min(1)
-          .describe("Report name, unique per set of parameters. Reuse it unchanged (with the same parameters) to fetch a report that came back pending; Direct caches built reports by this name."),
+          .optional()
+          .describe("Unique report name (used by Yandex to cache results server-side). Omit to derive a stable name from the request."),
         date_range_type: z
           .enum(["TODAY", "YESTERDAY", "LAST_7_DAYS", "LAST_30_DAYS", "CUSTOM_DATE"])
           .default("LAST_7_DAYS")
@@ -327,6 +334,22 @@ export function registerDirectRead(server: McpServer): void {
           .record(z.string(), z.unknown())
           .optional()
           .describe("Optional selection criteria, e.g. { CampaignIds: [123], Filter: [...] }"),
+        goals: z
+          .array(z.number().int().positive())
+          .optional()
+          .describe("Metrika goal IDs for per-goal Conversions_<goalId> and Revenue_<goalId> columns"),
+        attribution_models: z
+          .array(z.string().min(1))
+          .optional()
+          .describe("Attribution models (e.g. ['LSC', 'FC', 'AUTO'])"),
+        include_tsv: z
+          .boolean()
+          .default(false)
+          .describe("Include raw TSV string in the response (default false to reduce payload size)"),
+        currency_units: z
+          .boolean()
+          .default(false)
+          .describe("Convert Cost, AvgCpc, Revenue, and Revenue_* columns from micros to rounded currency units"),
         account: z
           .string()
           .min(1)
@@ -350,6 +373,10 @@ export function registerDirectRead(server: McpServer): void {
         report_type: args.report_type,
         include_vat: args.include_vat,
         selection_criteria: args.selection_criteria,
+        goals: args.goals,
+        attribution_models: args.attribution_models,
+        include_tsv: args.include_tsv,
+        currency_units: args.currency_units,
         account: args.account,
         client_login: args.client_login,
       }),
@@ -429,9 +456,9 @@ export function registerDirectRead(server: McpServer): void {
       description:
         "Get actual search queries that triggered ads — critical for negative-keyword cleanup. Uses Reports v5 with polling. " +
         "Fetches SEARCH_QUERY_PERFORMANCE_REPORT for the given campaign IDs, returning the real user queries that matched your keywords. " +
-        "The API may respond with 201/202 while the report is being built — this tool polls automatically, at most once per 10 s (error 56 is retried), for up to 90 s. " +
+        "Supports per-goal columns (goals, attribution_models) and optional server-side aggregation/filtering " +
+        "(aggregate, zero_conversions_only, min_impressions, min_clicks, min_cost, sort_by, limit) that collapses rows by Query + CampaignId and converts micros to currency units. " +
         "If the report is still building, it returns pending: true, report_name and retry_after_ms — repeat the call with that report_name. " +
-        "Use the results to identify irrelevant queries and add them as negative keywords. " +
         "For custom date ranges pass date_range_type='CUSTOM_DATE' with date_from and date_to (YYYY-MM-DD).",
       inputSchema: {
         campaign_ids: z
@@ -456,6 +483,50 @@ export function registerDirectRead(server: McpServer): void {
           .array(z.string())
           .default(["Query", "CampaignId", "AdGroupId", "Impressions", "Clicks", "Cost", "Conversions", "Ctr", "AvgCpc"])
           .describe("List of field names to include in the report"),
+        goals: z
+          .array(z.number().int().positive())
+          .optional()
+          .describe("Metrika goal IDs for per-goal Conversions_<goalId> and Revenue_<goalId> columns"),
+        attribution_models: z
+          .array(z.string().min(1))
+          .optional()
+          .describe("Attribution models (e.g. ['LSC', 'FC', 'AUTO'])"),
+        aggregate: z
+          .boolean()
+          .default(false)
+          .describe("Collapse rows by Query + CampaignId, convert micros to currency units, and compute summary/rates"),
+        zero_conversions_only: z
+          .boolean()
+          .optional()
+          .describe("When aggregating/filtering, keep only rows with 0 conversions"),
+        min_impressions: z
+          .number()
+          .int()
+          .nonnegative()
+          .optional()
+          .describe("Minimum impressions filter (activates aggregated output)"),
+        min_clicks: z
+          .number()
+          .int()
+          .nonnegative()
+          .optional()
+          .describe("Minimum clicks filter (activates aggregated output)"),
+        min_cost: z
+          .number()
+          .nonnegative()
+          .optional()
+          .describe("Minimum cost filter in currency units (activates aggregated output)"),
+        sort_by: z
+          .enum(["cost", "clicks", "impressions", "conversions", "ctr", "avg_cpc", "cpa", "avg_impression_position"])
+          .optional()
+          .describe("Sort field for aggregated rows (default: cost)"),
+        limit: z
+          .number()
+          .int()
+          .positive()
+          .max(500)
+          .optional()
+          .describe("Max aggregated rows to return (default 100 when aggregate or filters are active)"),
         account: z
           .string()
           .min(1)
@@ -482,6 +553,15 @@ export function registerDirectRead(server: McpServer): void {
         date_from: args.date_from,
         date_to: args.date_to,
         field_names: args.field_names,
+        goals: args.goals,
+        attribution_models: args.attribution_models,
+        aggregate: args.aggregate,
+        zero_conversions_only: args.zero_conversions_only,
+        min_impressions: args.min_impressions,
+        min_clicks: args.min_clicks,
+        min_cost: args.min_cost,
+        sort_by: args.sort_by,
+        limit: args.limit,
         account: args.account,
         client_login: args.client_login,
         report_name: args.report_name,

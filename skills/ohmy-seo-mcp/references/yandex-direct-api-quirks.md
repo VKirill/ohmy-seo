@@ -211,4 +211,46 @@ Direct answers request-level failures with **HTTP 200** and a top-level `{ "erro
 
 Error **3000** («No access to API», e.g. "The user's account is blocked») and **513** (login not connected to Direct) concern the login, not the request. After either one OhMySEO stops sending requests for that login, meaning the account or `account + client_login` pair (an agency's other sub-clients are not affected), for **6 hours**. Calls return `ok: false, status: 403, body: { skipped: true, error, blocked_since, recheck_after }` without reaching Direct. `list_accounts` shows these logins under `direct_access_denied`. Once access is fixed in the cabinet, call `yandex_direct_api` with `force_refresh: true` to check again right away; the first successful answer lifts the block.
 
-Agency accounts (`treby.treby`, `agency.vechkasov`, `kirill.vech-e`, `kirill.vech-e2` …) get **8000** «Specify the user's login in the HTTP Client-Login header» without `client_login`. Every Direct tool accepts `client_login`; list the sub-clients with `yandex_direct_api` `POST /json/v5/agencyclients` (`method: "get"`, `FieldNames: ["Login","ClientInfo"]`).
+Agency accounts (`treby.treby`, `agency.vechkasov`, `kirill.vech-e`, `kirill.vech-e2` …) get **8000** «Specify the user's login in the HTTP Client-Login header» without `client_login`. Every Direct tool accepts `client_login`; list the sub-clients with `yandex_direct_list_clients` (uses `AgencyClients.get` with automatic fallback to `Clients.get`), or via `yandex_direct_api` `POST /json/v5/agencyclients` (`method: "get"`, `FieldNames: ["Login","ClientInfo"]`).
+
+## 28. `DailyBudget` deprecation on manual strategies (warning `10179` → `WeeklySpendLimit`)
+
+Yandex Direct deprecated `DailyBudget` at the campaign top level and returns warning **10179** when setting `DailyBudget` — even on manual strategies (`HIGHEST_POSITION` → `BiddingStrategy.Search.HighestPosition.WeeklySpendLimit` / `MANUAL_CPM` → `ManualCpm.WeeklySpendLimit`).
+- **Rule:** Prefer weekly budgets (`WeeklySpendLimit`) over `DailyBudget` across both auto and manual strategies.
+- **Gotcha on `Campaigns.update`:** Passing `WeeklySpendLimit` inside `BiddingStrategy` requires preserving the rest of the campaign's existing `Search` / `Network` strategy settings and `PlacementTypes` (`SearchResults`, `ProductGallery`, `DynamicPlaces`, `Maps`, `SearchOrganizationList`), otherwise Direct overwrites or rejects the strategy.
+- **MCP:** `yandex_direct_update_budgets` accepts `updates: [{ campaign_id, weekly_budget | weekly_budget_micros }]` (or shared `weekly_budget_micros`), reads the current campaign (`v501`/`v5`) with `PlacementTypes`, injects `WeeklySpendLimit` into the active strategy side(s) without clobbering settings, validates currency floors via `Clients.get` + `Dictionaries.get{Currencies}`, and warns when legacy `daily_budget*` is used.
+
+## 29. 10-campaign `SelectionCriteria.CampaignIds` cap (error `4001`) & `LimitedBy` pagination
+
+Direct `*.get` services (`AdGroups.get`, `Ads.get`, `Keywords.get`, `KeywordBids.get`, `Bids.get`) cap `SelectionCriteria` array sizes:
+- `CampaignIds`: **max 10** per request (sending 11+ returns error **4001** «Превышено ограничение на количество элементов в массиве CampaignIds»)
+- `AdGroupIds`: **max 1,000** per request
+- `Ids` / `KeywordIds`: **max 10,000** per request (also the max `Page.Limit`; further rows arrive via `result.LimitedBy` → `Page.Offset`)
+
+**MCP:** `fetchDirectPaginated` (`packages/yandex-seo/src/lib/direct-batch.ts`) automatically chunks `CampaignIds` in batches of 10, `AdGroupIds` in batches of 1,000, and `Ids` in batches of 10,000, and loops `LimitedBy` pagination until `maxTotal`. Both `yandex_direct_list_adgroups`, `yandex_direct_list_ads`, `yandex_direct_list_keywords`, `yandex_direct_get_bids`, and all audit tools inherit this automatically.
+
+## 30. Dot-before-letter negative-keyword syntax quirk (`8.5spjff` / `832.4х5000`)
+
+Real search queries often contain model numbers or dimensions where a decimal number is glued directly to letters (e.g. `8.5spjff`, `832.4х5000`, `foo.bar`, `.ru`). Direct rejects a dot immediately before a letter in `NegativeKeywords` / `NegativeKeywordSharedSets` as invalid syntax (and enforces **max 7 words**, **max 35 chars per word**, **max 4,096 chars per phrase**, and **20,000 chars total per shared set**).
+- **MCP:** `sanitizeNegativeKeyword` (`packages/yandex-seo/src/lib/direct-batch.ts`) splits decimal-letter joins (`8.5spjff` → `8.5 spjff`, `832.4х5000` → `832.4 х5000`), strips dots not strictly between two digits (`foo.bar` → `foo bar`), preserves valid Direct operators (`-`, `!`, `+`, `""`, `[]`), and reports any length/word/delimiter violations before calling `NegativeKeywordSharedSets.add/update` in `yandex_direct_negative_keyword_sets`.
+
+## 31. Reports v5 `Goals` + `AttributionModels` and goal-suffixed TSV columns
+
+When passing `Goals: [goalId1, ...]` (and optional `AttributionModels: ["LSC", "FC", ...]`) in a `/json/v5/reports` request alongside `Conversions` / `Revenue`, Direct does **not** return bare `Conversions` / `Revenue` columns for those goals — instead it emits goal-suffixed TSV columns:
+- `Conversions_<goalId>_<model>` (e.g. `Conversions_123456_LSC`) and `Revenue_<goalId>_<model>` (in micros, or `Conversions_<goalId>` / `Revenue_<goalId>` when no attribution model suffix is present).
+- Missing values arrive as `"--"` in TSV.
+- **MCP:** `runDirectReport` + `parseGoalMetrics` (`packages/yandex-seo/src/lib/direct-reports.ts`) and `yandex_direct_get_stats`, `yandex_direct_get_search_terms`, `yandex_direct_analytics`, `yandex_direct_compare_periods`, and `yandex_direct_waste_audit` accept `goals` and `attribution_models`, parse both suffixed and base columns into `conversions`, `revenue`, and `by_goal[goalId]`, and convert micros to currency units.
+
+## 32. `ExcludedSites` 1,000-site cap per campaign
+
+Yandex Direct limits `ExcludedSites` (площадки-исключения РСЯ) to **1,000 entries per campaign**. Because `Campaigns.update` replaces the entire `ExcludedSites.Items` array on write, naive callers risk wiping existing exclusions or failing at >1,000 sites.
+- **MCP:** `yandex_direct_excluded_sites` supports `mode: "get" | "append" | "remove" | "replace"`, works across both ЕПК (`/json/v501/campaigns`) and classic (`/json/v5/campaigns`) campaigns, normalizes domains (trimmed + lowercased), enforces the 1,000-site cap per campaign, and previews before/after counts & `remaining_capacity` when `confirm: false`. `yandex_direct_waste_audit` also reports `campaign_excluded_sites_capacity` per campaign.
+
+## 33. Cloud dual-mode `mode: "get"` and dry-run preview exemptions
+
+On the hosted Streamable HTTP gateway (`hosting/apps/gateway/src/tool-policy.ts`), mutating tools require `confirm: true`. Two explicit read-safe exemptions avoid blocking read-only inspection or dry-run previews over hosted MCP:
+- **`DUAL_MODE_GET_TOOLS` (`mode: "get"`):** `yandex_direct_set_bid_modifiers`, `yandex_direct_negative_keywords_add`, `yandex_direct_feeds`, `yandex_direct_negative_keyword_sets`, `yandex_direct_excluded_sites`.
+- **`yandex_direct_set_placements`:** `action: "get"` (or omitting `action` and all 5 placement boolean flags).
+- **`PREVIEW_SAFE_WRITE_TOOLS` (`confirm: false` or `confirm` omitted):** `yandex_direct_update_budgets`, `yandex_direct_set_bids`, `yandex_direct_manage_keywords`, `yandex_direct_negative_keyword_sets`, `yandex_direct_excluded_sites` — allowed through the gateway for dry-run preview only (matching `gtm_rollback`); live mutations still require `confirm: true` (plus `acknowledge_live` where required by the tool), and malformed non-boolean `confirm` values are rejected.
+
+All read-only tools in `READ_TOOLS` (including the 11 `direct-analytics` tools and 3 `metrika-read` tools) are always ungated.

@@ -608,29 +608,80 @@ export function registerDirectWrite(server: McpServer): void {
   server.registerTool(
     "yandex_direct_update_budgets",
     {
-      title: "Yandex Direct — DANGER: Update ЕПК Campaign Daily Budgets",
+      title: "Yandex Direct — Update Campaign Weekly or Daily Budgets (DANGER)",
       description:
-        "DANGER: Updates the daily budget for one or more ЕПК (UnifiedCampaign) campaigns via /json/v501/. " +
-        "Currency-agnostic: daily_budget_micros is ACCOUNT-currency micros — no RUB assumption, works for USD/RUB/EUR. " +
-        "DailyBudget applies to MANUAL-strategy campaigns; auto strategies carry WeeklySpendLimit in their bidding strategy " +
-        "(Yandex returns an error for those — no silent failures). One API call per campaign. " +
-        "Requires confirm: true, OHMY_SEO_ALLOW_LIVE_MUTATIONS=true, YANDEX_DIRECT_ALLOW_LIVE_MUTATIONS=true, " +
-        "and acknowledge_live matching exactly: I-UNDERSTAND-BUDGET-LIVE:<account>:<sorted_ids_csv>:<budget_micros>. " +
-        "If account is omitted, use 'default' in the ack string.",
+        "Update weekly (WeeklySpendLimit, preferred) or daily (DailyBudget, deprecated 10179) budgets for Yandex Direct " +
+        "campaigns via /json/v501/campaigns or /json/v5/campaigns. Currency-agnostic: accepts account currency units " +
+        "(weekly_budget / daily_budget) or micros (weekly_budget_micros / daily_budget_micros) and validates currency floors. " +
+        "Supports both per-campaign batch `updates[]` and shared `campaign_ids` + `weekly_budget_micros` / `daily_budget_micros`. " +
+        "Dry-run preview: dry_run=true (or confirm=false/omitted in batch/weekly mode) previews before -> after changes and expected_ack. " +
+        "Live mutation requires confirm: true, OHMY_SEO_ALLOW_LIVE_MUTATIONS=true, YANDEX_DIRECT_ALLOW_LIVE_MUTATIONS=true, " +
+        "and acknowledge_live matching: I-UNDERSTAND-BUDGET-LIVE:<account_or_default>:<sorted_ids_csv>:<budget_or_total_micros>.",
       inputSchema: {
         campaign_ids: z
           .array(z.number().int().positive())
           .min(1)
-          .describe("Campaign IDs to update daily budget for (required, at least 1)"),
+          .optional()
+          .describe("Campaign IDs to update with a shared budget (legacy/bulk uniform shape)"),
         daily_budget_micros: z
           .number()
           .int()
           .positive()
-          .describe("New daily budget in ACCOUNT-currency micros (amount × 1_000_000). ≥ MinimumDailyBudget for the account currency (Dictionaries.get{Currencies})."),
-        confirm: z.boolean().describe("Must be true — explicit intent confirmation required"),
+          .optional()
+          .describe("Shared daily budget in ACCOUNT-currency micros (amount × 1_000_000). Deprecated by Direct 10179."),
+        weekly_budget_micros: z
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe("Shared weekly budget (WeeklySpendLimit) in ACCOUNT-currency micros for campaign_ids."),
+        updates: z
+          .array(
+            z.object({
+              campaign_id: z.number().int().positive().describe("Campaign ID to update"),
+              weekly_budget_micros: z
+                .number()
+                .int()
+                .positive()
+                .optional()
+                .describe("New weekly budget (WeeklySpendLimit) in ACCOUNT-currency micros (amount × 1_000_000)"),
+              daily_budget_micros: z
+                .number()
+                .int()
+                .positive()
+                .optional()
+                .describe("New daily budget (DailyBudget.Amount) in ACCOUNT-currency micros (deprecated by Direct 10179; prefer weekly_budget*)"),
+              weekly_budget: z
+                .number()
+                .positive()
+                .optional()
+                .describe("New weekly budget in account currency units (converted to micros via currencyToMicros)"),
+              daily_budget: z
+                .number()
+                .positive()
+                .optional()
+                .describe("New daily budget in account currency units (converted to micros; deprecated by Direct 10179)"),
+              budget_mode: z
+                .enum(["STANDARD", "DISTRIBUTED"])
+                .optional()
+                .describe("DailyBudget.Mode when updating daily budget (default STANDARD)"),
+            }),
+          )
+          .min(1)
+          .optional()
+          .describe("Per-campaign batch budget updates (supports distinct weekly/daily budgets and currency units)"),
+        dry_run: z
+          .boolean()
+          .optional()
+          .describe("When true, preview before -> after changes and expected_ack without mutating Direct"),
+        confirm: z
+          .boolean()
+          .default(false)
+          .describe("Must be true to execute live budget updates (false/omitted previews in batch/weekly mode)"),
         acknowledge_live: z
           .string()
-          .describe("Exact ack: I-UNDERSTAND-BUDGET-LIVE:<account_or_default>:<sorted_ids_csv>:<budget_micros>"),
+          .optional()
+          .describe("Exact ack string: I-UNDERSTAND-BUDGET-LIVE:<account_or_default>:<sorted_ids_csv>:<budget_or_total_micros>"),
         account: z
           .string()
           .min(1)
@@ -647,6 +698,9 @@ export function registerDirectWrite(server: McpServer): void {
       runDirectUpdateBudgets({
         campaign_ids: args.campaign_ids,
         daily_budget_micros: args.daily_budget_micros,
+        weekly_budget_micros: args.weekly_budget_micros,
+        updates: args.updates,
+        dry_run: args.dry_run,
         confirm: args.confirm,
         acknowledge_live: args.acknowledge_live,
         account: args.account,
@@ -826,9 +880,13 @@ export function registerDirectWrite(server: McpServer): void {
         campaign_ids: z.array(z.union([z.number(), z.string()])).optional().describe("mode=get: read modifiers for these campaigns"),
         ad_group_ids: z.array(z.union([z.number(), z.string()])).optional().describe("mode=get: read modifiers for these ad groups"),
         types: z
-          .array(z.enum(["MOBILE", "DESKTOP", "DESKTOP_ONLY", "VIDEO", "DEMOGRAPHICS", "REGIONAL", "RETARGETING"]))
+          .array(z.enum(["MOBILE", "DESKTOP", "DESKTOP_ONLY", "VIDEO", "DEMOGRAPHICS", "REGIONAL", "RETARGETING", "ALL"]))
           .optional()
-          .describe("mode=get: which types' values to return (default: ЕПК set MOBILE/DESKTOP/DESKTOP_ONLY/VIDEO)"),
+          .describe("mode=get: which types' values to return (default: ЕПК set MOBILE/DESKTOP/DESKTOP_ONLY/VIDEO; pass ['ALL'] for all 7 types)"),
+        only_negative: z
+          .boolean()
+          .optional()
+          .describe("mode=get: return only modifiers where any nested *Adjustment.BidModifier < 100"),
         confirm: z.boolean().optional().describe("Required true for add/set/delete"),
         acknowledge_live: z.string().optional().describe("mode=delete only — exact ack I-UNDERSTAND-BIDMOD-DELETE:<account_or_default>:<sorted_ids_csv>"),
         account: z.string().min(1).optional().describe("Account label from list_accounts (optional if a default account is configured)"),
@@ -844,6 +902,7 @@ export function registerDirectWrite(server: McpServer): void {
         campaign_ids: args.campaign_ids,
         ad_group_ids: args.ad_group_ids,
         types: args.types,
+        only_negative: args.only_negative,
         confirm: args.confirm,
         acknowledge_live: args.acknowledge_live,
         account: args.account,

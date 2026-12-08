@@ -8,6 +8,11 @@ const READ_TOOLS = new Set([
   'yandex_direct_list_campaigns', 'yandex_direct_list_adgroups', 'yandex_direct_list_ads',
   'yandex_direct_list_keywords', 'yandex_direct_get_stats', 'yandex_direct_get_change_history',
   'yandex_direct_get_search_terms', 'yandex_direct_get_campaign_details',
+  'yandex_direct_account_health', 'yandex_direct_analytics', 'yandex_direct_compare_periods',
+  'yandex_direct_waste_audit', 'yandex_direct_audit_bids', 'yandex_direct_get_bids',
+  'yandex_direct_audit_keywords', 'yandex_direct_audit_creatives', 'yandex_direct_list_retargeting',
+  'yandex_direct_list_clients', 'yandex_direct_dictionaries',
+  'yandex_metrika_list_goals', 'yandex_metrika_direct_report', 'yandex_direct_metrika_reconcile',
   'gsc_list_sites', 'gsc_search_analytics', 'gsc_url_inspection', 'gsc_list_sitemaps',
   'ga4_list_properties', 'ga4_get_metadata', 'ga4_list_custom_dimensions', 'ga4_list_conversion_events',
   'ga4_run_report', 'ga4_run_realtime_report', 'ga4_batch_run_reports', 'ga4_run_pivot_report',
@@ -28,6 +33,8 @@ const WRITE_TOOLS = new Set([
   'yandex_direct_create_promo_extension', 'yandex_direct_update_adgroup_autotargeting',
   'yandex_direct_set_bid_modifiers', 'yandex_direct_update_campaign', 'yandex_direct_update_adgroup',
   'yandex_direct_update_ad', 'yandex_direct_feeds', 'yandex_direct_set_placements',
+  'yandex_direct_set_bids', 'yandex_direct_manage_keywords', 'yandex_direct_negative_keyword_sets',
+  'yandex_direct_excluded_sites',
   // gsc_indexing_publish is not hosted: it needs the indexing scope, which the app does not request.
   'gsc_submit_sitemap', 'gsc_delete_sitemap',
   'ga4_update_property', 'ga4_create_custom_dimension', 'ga4_update_custom_dimension', 'ga4_archive_custom_dimension',
@@ -42,6 +49,28 @@ const WRITE_TOOLS = new Set([
   'ads_remove_keywords', 'ads_remove_negative_keywords', 'ads_remove_ads', 'ads_remove_campaign', 'ads_detach_shared_set',
 ]);
 const GENERIC_TOOLS = new Set(['yandex_metrika_api', 'yandex_webmaster_api', 'yandex_direct_api']);
+const DUAL_MODE_GET_TOOLS = new Set([
+  'yandex_direct_set_bid_modifiers',
+  'yandex_direct_negative_keywords_add',
+  'yandex_direct_feeds',
+  'yandex_direct_negative_keyword_sets',
+  'yandex_direct_excluded_sites',
+]);
+/**
+ * Direct write tools whose handlers strictly guarantee a read-only dry-run preview
+ * whenever `confirm` is false or omitted. Live mutations still require `confirm: true`.
+ */
+const PREVIEW_SAFE_WRITE_TOOLS = new Set([
+  'yandex_direct_update_budgets',
+  'yandex_direct_set_bids',
+  'yandex_direct_manage_keywords',
+  'yandex_direct_negative_keyword_sets',
+  'yandex_direct_excluded_sites',
+]);
+
+function isPolicyDebugEnabled(): boolean {
+  return process.env.LOG_LEVEL === 'debug' || Boolean(process.env.DEBUG_FIX);
+}
 
 /** Add the gateway's confirmation fields to discovery, not just to execution. */
 export function hostedTool(tool: Tool): Tool {
@@ -51,15 +80,28 @@ export function hostedTool(tool: Tool): Tool {
   if (GENERIC_TOOLS.has(tool.name)) properties.acknowledge_live = {
     type: 'string', description: 'For writes, echo "METHOD /endpoint" exactly (e.g. "POST /v4/user/123/hosts" or "UPDATE /json/v5/campaigns").',
   };
+  const previewHint = PREVIEW_SAFE_WRITE_TOOLS.has(tool.name)
+    ? ' Hosted writes require confirm:true (confirm:false or omitted returns a dry-run preview).'
+    : ' Hosted writes require confirm:true; generic API writes also require acknowledge_live="METHOD /endpoint".';
   return { ...tool, inputSchema: { ...tool.inputSchema, properties },
-    description: `${tool.description ?? ''} Hosted writes require confirm:true; generic API writes also require acknowledge_live="METHOD /endpoint".`,
+    description: `${tool.description ?? ''}${previewHint}`,
     annotations: { ...tool.annotations, readOnlyHint: false },
   };
 }
 
-function requireWriteConfirmation(args: Record<string, unknown>, target?: string): void {
-  if (args.confirm !== true) throw new ToolPolicyError('Для записи требуется confirm:true.');
-  if (target && args.acknowledge_live !== target) throw new ToolPolicyError(`Для этой операции требуется acknowledge_live="${target}".`);
+function requireWriteConfirmation(args: Record<string, unknown>, target?: string, toolName?: string): void {
+  if (args.confirm !== true) {
+    if (isPolicyDebugEnabled()) {
+      console.error(`[tool][FIX] confirm_rejected tool=${toolName ?? 'unknown'} confirm_type=${typeof args.confirm}`);
+    }
+    throw new ToolPolicyError('Для записи требуется confirm:true.');
+  }
+  if (target && args.acknowledge_live !== target) {
+    if (isPolicyDebugEnabled()) {
+      console.error(`[tool][FIX] ack_rejected tool=${toolName ?? 'unknown'}`);
+    }
+    throw new ToolPolicyError(`Для этой операции требуется acknowledge_live="${target}".`);
+  }
 }
 
 export function isHostedTool(name: string): boolean { return READ_TOOLS.has(name) || WRITE_TOOLS.has(name); }
@@ -87,7 +129,17 @@ export function assertHostedCall(name: string, args: Record<string, unknown>): v
         args.product_gallery === undefined &&
         args.dynamic_places === undefined &&
         args.search_organization_list === undefined));
-    if (!rollbackPreview && !placementsGet) requireWriteConfirmation(args);
+    const dualModeGet = DUAL_MODE_GET_TOOLS.has(name) && args.mode === 'get';
+    // Preview-safe Direct operator tools strictly return a read-only dry-run plan when
+    // confirm is false or omitted; reject malformed non-boolean confirm values via the gate.
+    const previewSafeWrite =
+      PREVIEW_SAFE_WRITE_TOOLS.has(name) && (args.confirm === false || args.confirm === undefined);
+    if (previewSafeWrite && isPolicyDebugEnabled()) {
+      console.error(`[tool][FIX] preview_allowed tool=${name} confirm_present=${args.confirm !== undefined}`);
+    }
+    if (!rollbackPreview && !placementsGet && !dualModeGet && !previewSafeWrite) {
+      requireWriteConfirmation(args, undefined, name);
+    }
   }
   if (!GENERIC_TOOLS.has(name)) return;
   const endpoint = args.endpoint;
@@ -105,7 +157,7 @@ export function assertHostedCall(name: string, args: Record<string, unknown>): v
     const method = args.method ?? 'GET';
     if (!['GET', 'POST', 'PUT', 'DELETE'].includes(String(method))) throw new ToolPolicyError();
     if (method === 'GET') { if (args.body !== undefined) throw new ToolPolicyError(); }
-    else requireWriteConfirmation(args, `${method} ${endpoint}`);
+    else requireWriteConfirmation(args, `${method} ${endpoint}`, name);
     return;
   }
   if ((args.method ?? 'POST') !== 'POST' || !/^\/json\/v(?:5|501)\/[a-z]+\/?$/.test(endpoint)) throw new ToolPolicyError();
@@ -120,6 +172,6 @@ export function assertHostedCall(name: string, args: Record<string, unknown>): v
     if (payload.method !== undefined) throw new ToolPolicyError();
   } else if (payload.method !== 'get') {
     if (typeof payload.method !== 'string' || !/^[a-z][a-zA-Z]*$/.test(payload.method)) throw new ToolPolicyError();
-    requireWriteConfirmation(args, `${payload.method.toUpperCase()} ${endpoint}`);
+    requireWriteConfirmation(args, `${payload.method.toUpperCase()} ${endpoint}`, name);
   }
 }

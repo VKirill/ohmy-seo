@@ -19,10 +19,20 @@
  */
 
 import { describe, it, expect, vi } from "vitest";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 // Mock transitive dependencies that import @ohmy-seo/mcp-core subpaths
-vi.mock("../src/lib/api-gateway.js", () => ({}));
-vi.mock("../src/lib/account-resolver.js", () => ({}));
+vi.mock("../src/lib/api-gateway.js", () => ({
+  executeApiCall: vi.fn(),
+  normalizeBody: vi.fn((b: unknown) => b),
+  assertSafeIntegerIds: vi.fn(),
+  isDirectRead: vi.fn(() => true),
+}));
+vi.mock("../src/lib/account-resolver.js", () => ({
+  resolveAccount: vi.fn(),
+}));
 vi.mock("../src/lib/csv-parser.js", () => ({}));
 vi.mock("../src/lib/bundle-ledger.js", () => ({}));
 
@@ -31,6 +41,31 @@ import {
   buildResponsiveAdPayload,
   buildSitelinksSetPayload,
 } from "../src/lib/payload-builder.js";
+import { READ_ONLY } from "../src/registry/_shared.js";
+import { registerDirectRead } from "../src/registry/direct-read.js";
+import { registerDirectReadExtra } from "../src/registry/direct-read-extra.js";
+import { registerDirectAnalytics } from "../src/registry/direct-analytics.js";
+import { registerDirectWrite } from "../src/registry/direct-write.js";
+import { registerDirectOps } from "../src/registry/direct-ops.js";
+import { registerMetrikaRead } from "../src/registry/metrika-read.js";
+import { DirectAccountHealthInputSchema } from "../src/tools/direct-account-health.js";
+import { DirectAnalyticsInputSchema } from "../src/tools/direct-analytics.js";
+import { DirectComparePeriodsInputSchema } from "../src/tools/direct-compare-periods.js";
+import { DirectWasteAuditInputSchema } from "../src/tools/direct-waste-audit.js";
+import { DirectAuditBidsInputSchema } from "../src/tools/direct-audit-bids.js";
+import { DirectGetBidsInputSchema } from "../src/tools/direct-get-bids.js";
+import { DirectAuditKeywordsInputSchema } from "../src/tools/direct-audit-keywords.js";
+import { DirectAuditCreativesInputSchema } from "../src/tools/direct-audit-creatives.js";
+import { DirectListRetargetingInputSchema } from "../src/tools/direct-list-retargeting.js";
+import { DirectListClientsInputSchema } from "../src/tools/direct-list-clients.js";
+import { DirectDictionariesInputSchema } from "../src/tools/direct-dictionaries.js";
+import { DirectSetBidsInputSchema } from "../src/tools/direct-set-bids.js";
+import { DirectManageKeywordsInputSchema } from "../src/tools/direct-manage-keywords.js";
+import { DirectNegativeKeywordSetsInputSchema } from "../src/tools/direct-negative-keyword-sets.js";
+import { DirectExcludedSitesInputSchema } from "../src/tools/direct-excluded-sites.js";
+import { MetrikaListGoalsInputSchema } from "../src/tools/metrika-list-goals.js";
+import { MetrikaDirectReportInputSchema } from "../src/tools/metrika-direct-report.js";
+import { DirectMetrikaReconcileInputSchema } from "../src/tools/direct-metrika-reconcile.js";
 
 /** Extract the ResponsiveAd object from a buildResponsiveAdPayload result. */
 function extractResponsiveAd(payload: ReturnType<typeof buildResponsiveAdPayload>) {
@@ -364,5 +399,146 @@ describe("buildSitelinksSetPayload — normalization", () => {
 
     // Title limit <= 30: "REHAU, Roto, Akzo Nobel, REMMERS" length is 32 -> trimmed to 30
     expect(sitelinks[1].Title).toBe("REHAU, Roto, Akzo Nobel, REMME");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// MCP Server Registry Wiring — tools/list, schemas, annotations & upgrades
+// ---------------------------------------------------------------------------
+
+async function listToolsFromRegistries() {
+  const server = new McpServer({ name: "test-mcp-yandex-seo", version: "0.0.0" });
+  registerDirectRead(server);
+  registerDirectReadExtra(server);
+  registerDirectAnalytics(server);
+  registerDirectWrite(server);
+  registerDirectOps(server);
+  registerMetrikaRead(server);
+
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "test-client", version: "0.0.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const result = await client.listTools();
+    return new Map(result.tools.map((t) => [t.name, t]));
+  } finally {
+    await Promise.all([client.close(), server.close()]);
+  }
+}
+
+describe("MCP server registry wiring — new & upgraded tools", () => {
+  const expectedNewReadTools = [
+    ["yandex_direct_account_health", DirectAccountHealthInputSchema],
+    ["yandex_direct_analytics", DirectAnalyticsInputSchema],
+    ["yandex_direct_compare_periods", DirectComparePeriodsInputSchema],
+    ["yandex_direct_waste_audit", DirectWasteAuditInputSchema],
+    ["yandex_direct_audit_bids", DirectAuditBidsInputSchema],
+    ["yandex_direct_get_bids", DirectGetBidsInputSchema],
+    ["yandex_direct_audit_keywords", DirectAuditKeywordsInputSchema],
+    ["yandex_direct_audit_creatives", DirectAuditCreativesInputSchema],
+    ["yandex_direct_list_retargeting", DirectListRetargetingInputSchema],
+    ["yandex_direct_list_clients", DirectListClientsInputSchema],
+    ["yandex_direct_dictionaries", DirectDictionariesInputSchema],
+    ["yandex_metrika_list_goals", MetrikaListGoalsInputSchema],
+    ["yandex_metrika_direct_report", MetrikaDirectReportInputSchema],
+    ["yandex_direct_metrika_reconcile", DirectMetrikaReconcileInputSchema],
+  ] as const;
+
+  const expectedNewOpsTools = [
+    ["yandex_direct_set_bids", DirectSetBidsInputSchema],
+    ["yandex_direct_manage_keywords", DirectManageKeywordsInputSchema],
+    ["yandex_direct_negative_keyword_sets", DirectNegativeKeywordSetsInputSchema],
+    ["yandex_direct_excluded_sites", DirectExcludedSitesInputSchema],
+  ] as const;
+
+  it("registers all 18 new tools with valid 1-to-1 schemas and accurate annotations", async () => {
+    const toolsByName = await listToolsFromRegistries();
+
+    for (const [name, schema] of expectedNewReadTools) {
+      const tool = toolsByName.get(name);
+      expect(tool, `missing read tool ${name}`).toBeDefined();
+      expect(tool!.description?.trim().length).toBeGreaterThan(20);
+      expect(tool!.annotations).toEqual(READ_ONLY);
+      expect(tool!.inputSchema.type).toBe("object");
+      const schemaProps = Object.keys(tool!.inputSchema.properties ?? {}).sort();
+      const zodProps = Object.keys(schema.shape).sort();
+      expect(schemaProps).toEqual(zodProps);
+    }
+
+    for (const [name, schema] of expectedNewOpsTools) {
+      const tool = toolsByName.get(name);
+      expect(tool, `missing ops tool ${name}`).toBeDefined();
+      expect(tool!.description?.trim().length).toBeGreaterThan(20);
+      expect(tool!.annotations?.readOnlyHint).not.toBe(true);
+      expect(tool!.inputSchema.type).toBe("object");
+      const schemaProps = Object.keys(tool!.inputSchema.properties ?? {}).sort();
+      const zodProps = Object.keys(schema.shape).sort();
+      expect(schemaProps).toEqual(zodProps);
+    }
+  });
+
+  it("exposes all upgraded Phase 2 parameters and optionality on existing Direct tools", async () => {
+    const toolsByName = await listToolsFromRegistries();
+
+    const listAds = toolsByName.get("yandex_direct_list_ads")!;
+    expect(listAds).toBeDefined();
+    expect(listAds.inputSchema.required ?? []).not.toContain("ad_group_ids");
+    expect(listAds.inputSchema.properties).toHaveProperty("api_version");
+    expect((listAds.inputSchema.properties?.api_version as { enum?: string[] }).enum).toEqual(["v5", "v501"]);
+
+    const listKeywords = toolsByName.get("yandex_direct_list_keywords")!;
+    expect(listKeywords).toBeDefined();
+    expect(listKeywords.inputSchema.required ?? []).not.toContain("ad_group_ids");
+
+    const getStats = toolsByName.get("yandex_direct_get_stats")!;
+    expect(getStats).toBeDefined();
+    expect(getStats.inputSchema.required ?? []).not.toContain("report_name");
+    for (const key of ["goals", "attribution_models", "include_tsv", "currency_units"]) {
+      expect(getStats.inputSchema.properties).toHaveProperty(key);
+    }
+
+    const getSearchTerms = toolsByName.get("yandex_direct_get_search_terms")!;
+    expect(getSearchTerms).toBeDefined();
+    for (const key of [
+      "goals",
+      "attribution_models",
+      "aggregate",
+      "zero_conversions_only",
+      "min_impressions",
+      "min_clicks",
+      "min_cost",
+      "sort_by",
+      "limit",
+    ]) {
+      expect(getSearchTerms.inputSchema.properties).toHaveProperty(key);
+    }
+
+    const getCampaignDetails = toolsByName.get("yandex_direct_get_campaign_details")!;
+    expect(getCampaignDetails).toBeDefined();
+    expect((getCampaignDetails.inputSchema.properties?.api_version as { enum?: string[] }).enum).toEqual([
+      "auto",
+      "v5",
+      "v501",
+    ]);
+    expect(getCampaignDetails.inputSchema.properties).toHaveProperty("include_negative_keywords");
+    expect(getCampaignDetails.inputSchema.properties).toHaveProperty("include_excluded_sites");
+
+    const setBidModifiers = toolsByName.get("yandex_direct_set_bid_modifiers")!;
+    expect(setBidModifiers).toBeDefined();
+    const typesItemsEnum = (
+      setBidModifiers.inputSchema.properties?.types as { items?: { enum?: string[] } }
+    )?.items?.enum;
+    expect(typesItemsEnum).toContain("ALL");
+    expect(setBidModifiers.inputSchema.properties).toHaveProperty("only_negative");
+
+    const updateBudgets = toolsByName.get("yandex_direct_update_budgets")!;
+    expect(updateBudgets).toBeDefined();
+    const updateBudgetsReq = updateBudgets.inputSchema.required ?? [];
+    for (const optionalKey of ["campaign_ids", "daily_budget_micros", "confirm", "acknowledge_live"]) {
+      expect(updateBudgetsReq).not.toContain(optionalKey);
+    }
+    for (const key of ["updates", "weekly_budget_micros", "dry_run"]) {
+      expect(updateBudgets.inputSchema.properties).toHaveProperty(key);
+    }
   });
 });

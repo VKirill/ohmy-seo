@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { executeApiCall } from "../lib/api-gateway.js";
+import { createStderrLogger, fetchDirectPaginated } from "../lib/direct-batch.js";
 import {
   buildBidModifierAddPayload,
   buildBidModifierSetPayload,
@@ -9,6 +10,29 @@ import {
 } from "../lib/payload-builder.js";
 import { requireConfirmGate, ConfirmGateError } from "../lib/api/confirm-gate.js";
 import { errorToMcpContent } from "@ohmy-seo/mcp-core/errors";
+
+const logger = createStderrLogger("direct-bidmod");
+
+function hasNegativeBidModifier(modifier: Record<string, unknown>): boolean {
+  for (const [key, value] of Object.entries(modifier)) {
+    if (key.endsWith("Adjustment") && value && typeof value === "object" && !Array.isArray(value)) {
+      const bm = (value as Record<string, unknown>).BidModifier;
+      if (typeof bm === "number" && Number.isFinite(bm) && bm < 100) {
+        return true;
+      }
+    } else if (key.endsWith("Adjustments") && Array.isArray(value)) {
+      for (const item of value) {
+        if (item && typeof item === "object" && !Array.isArray(item)) {
+          const bm = (item as Record<string, unknown>).BidModifier;
+          if (typeof bm === "number" && Number.isFinite(bm) && bm < 100) {
+            return true;
+          }
+        }
+      }
+    }
+  }
+  return false;
+}
 
 // Bid modifiers (корректировки ставок) — /json/v5/bidmodifiers.
 // One tool, four modes: add | set | delete | get.
@@ -50,14 +74,15 @@ const InputSchema = z.object({
   ids: z.array(z.union([z.number(), z.string()])).optional().describe("mode=delete: modifier IDs to remove; mode=get: filter by modifier IDs"),
   campaign_ids: z.array(z.union([z.number(), z.string()])).optional().describe("mode=get: read modifiers for these campaigns"),
   ad_group_ids: z.array(z.union([z.number(), z.string()])).optional().describe("mode=get: read modifiers for these ad groups"),
-  types: z.array(z.enum(["MOBILE", "DESKTOP", "DESKTOP_ONLY", "VIDEO", "DEMOGRAPHICS", "REGIONAL", "RETARGETING"])).optional().describe("mode=get: which adjustment types' values to return (default: ЕПК set MOBILE/DESKTOP/DESKTOP_ONLY/VIDEO)"),
+  types: z.array(z.enum(["MOBILE", "DESKTOP", "DESKTOP_ONLY", "VIDEO", "DEMOGRAPHICS", "REGIONAL", "RETARGETING", "ALL"])).optional().describe("mode=get: which adjustment types' values to return (default: ЕПК set MOBILE/DESKTOP/DESKTOP_ONLY/VIDEO; pass ['ALL'] for all 7 types)"),
+  only_negative: z.boolean().optional().describe("mode=get: return only modifiers where any nested *Adjustment.BidModifier < 100"),
   confirm: z.boolean().optional().describe("Required true for add/set/delete"),
   acknowledge_live: z.string().optional().describe("mode=delete only — exact ack: I-UNDERSTAND-BIDMOD-DELETE:<account_or_default>:<sorted_ids_csv>"),
   account: z.string().min(1).optional().describe("Account label from list_accounts (optional if a default account is configured)"),
   client_login: z.string().min(1).optional().describe("Agency client login (Client-Login header) for sub-client cabinets"),
 });
 
-type Input = z.infer<typeof InputSchema>;
+type Input = z.input<typeof InputSchema>;
 
 export async function runDirectSetBidModifiers(input: Input) {
   const parsed = InputSchema.parse(input);
@@ -71,12 +96,70 @@ export async function runDirectSetBidModifiers(input: Input) {
         ids: parsed.ids,
         types: parsed.types,
       });
-      const result = await executeApiCall({ apiName: "direct", endpoint: "/json/v5/bidmodifiers", method: "POST", body, account: parsed.account, client_login: parsed.client_login });
-      if (!result.ok) return { content: [{ type: "text" as const, text: JSON.stringify({ error: "bidmodifiers.get failed", details: result.body }) }] };
-      const getErr = (result.data as { error?: unknown })?.error;
-      if (getErr) return { content: [{ type: "text" as const, text: JSON.stringify({ error: "bidmodifiers.get failed", details: getErr }) }] };
-      const modifiers = ((result.data as { result?: { BidModifiers?: unknown[] } })?.result?.BidModifiers) ?? [];
-      return { content: [{ type: "text" as const, text: JSON.stringify({ mode: "get", count: modifiers.length, modifiers }, null, 2) }] };
+      logger.debug("Fetching bid modifiers", {
+        campaign_ids_count: parsed.campaign_ids?.length ?? 0,
+        ad_group_ids_count: parsed.ad_group_ids?.length ?? 0,
+        ids_count: parsed.ids?.length ?? 0,
+        types: parsed.types ?? ["EPK_DEFAULT"],
+        only_negative: Boolean(parsed.only_negative),
+      });
+      const res = await fetchDirectPaginated<Record<string, unknown>>({
+        endpoint: "/json/v5/bidmodifiers",
+        resultKey: "BidModifiers",
+        params: body.params,
+        account: parsed.account,
+        client_login: parsed.client_login,
+      });
+      if (!res.ok) {
+        logger.error("bidmodifiers.get failed", {
+          status: res.status,
+          chunks: res.chunks,
+          error: res.error,
+        });
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify({
+                error: "bidmodifiers.get failed",
+                details: res.error,
+                ...(res.warnings.length > 0 ? { warnings: res.warnings } : {}),
+              }),
+            },
+          ],
+        };
+      }
+      const modifiers = parsed.only_negative
+        ? res.items.filter(hasNegativeBidModifier)
+        : res.items;
+      logger.info("Fetched bid modifiers", {
+        total_fetched: res.totalFetched,
+        returned: modifiers.length,
+        chunks: res.chunks,
+        truncated: res.truncated,
+        only_negative: Boolean(parsed.only_negative),
+      });
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: JSON.stringify(
+              {
+                mode: "get",
+                count: modifiers.length,
+                total_fetched: res.totalFetched,
+                chunks: res.chunks,
+                truncated: res.truncated,
+                ...(res.warnings.length > 0 ? { warnings: res.warnings } : {}),
+                ...(parsed.only_negative ? { only_negative: true } : {}),
+                modifiers,
+              },
+              null,
+              2,
+            ),
+          },
+        ],
+      };
     }
 
     // ---- MUTATIONS: gate ----

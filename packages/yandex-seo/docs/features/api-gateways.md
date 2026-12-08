@@ -2,13 +2,14 @@
 title: Yandex API gateways
 type: component
 created: 2026-10-16
-updated: 2026-11-12
+updated: 2026-12-08
 status: active
 confidence: high
-tags: [yandex-seo, api, gateways]
+tags: [yandex-seo, api, gateways, metrika, direct-reports]
 sources:
   - packages/yandex-seo/src/registry/_shared.ts
   - packages/yandex-seo/src/registry/gateways.ts
+  - packages/yandex-seo/src/registry/metrika-read.ts
   - packages/yandex-seo/src/lib/api-gateway.ts
   - packages/yandex-seo/src/lib/api/endpoints-spec.ts
   - packages/yandex-seo/src/lib/api/url-builder.ts
@@ -16,11 +17,17 @@ sources:
   - packages/yandex-seo/src/lib/account-resolver.ts
   - packages/yandex-seo/src/lib/api/reports-polling.ts
   - packages/yandex-seo/src/lib/api/direct-access.ts
+  - packages/yandex-seo/src/lib/direct-batch.ts
+  - packages/yandex-seo/src/lib/direct-reports.ts
+  - packages/yandex-seo/src/lib/metrika-analytics.ts
   - packages/yandex-seo/src/tools/yandex-direct-api.ts
+  - packages/yandex-seo/src/tools/metrika-list-goals.ts
+  - packages/yandex-seo/src/tools/metrika-direct-report.ts
+  - packages/yandex-seo/src/tools/direct-metrika-reconcile.ts
 ---
-# Yandex API gateways
+# Yandex API gateways, Metrika analytics & shared report/batch foundation
 
-TL;DR: Three MCP tools send caller-selected requests to Yandex Metrika, Webmaster, and Direct APIs, resolving OAuth, caching GETs, and invalidating cached reads after successful writes (`packages/yandex-seo/src/registry/gateways.ts:8-87`, `packages/yandex-seo/src/lib/api-gateway.ts:111-149,187-219`).
+TL;DR: Three generic gateway tools (`yandex_metrika_api`, `yandex_webmaster_api`, `yandex_direct_api`) route arbitrary endpoint calls through OAuth, caching, and retry guards (`packages/yandex-seo/src/registry/gateways.ts:8-92`, `packages/yandex-seo/src/lib/api-gateway.ts:111-149,187-219`), while shared foundation modules (`direct-batch.ts`, `direct-reports.ts`, `metrika-analytics.ts`) power typed Direct pagination, Reports v5 goal aggregation, and the three Metrika & Direct↔Metrika reconciliation tools (`packages/yandex-seo/src/registry/metrika-read.ts:16-60`).
 
 ## Purpose
 
@@ -73,13 +80,23 @@ The gateway tools provide endpoint-level access where a specialized tool does no
 |---|---|---|
 | `yandex_metrika_api` | `packages/yandex-seo/src/registry/gateways.ts:9-32` | Request a Metrika API endpoint |
 | `yandex_webmaster_api` | `packages/yandex-seo/src/registry/gateways.ts:34-57` | Request a Webmaster API endpoint |
-| `yandex_direct_api` | `packages/yandex-seo/src/registry/gateways.ts:59-87` | Request a Direct v5 endpoint |
+| `yandex_direct_api` | `packages/yandex-seo/src/registry/gateways.ts:59-91` | Request a Direct v5 endpoint |
+| `yandex_metrika_list_goals` | `packages/yandex-seo/src/registry/metrika-read.ts:17-29` | List and filter goals on a Metrika counter via Management v1 (`fetchMetrikaGoals`) |
+| `yandex_metrika_direct_report` | `packages/yandex-seo/src/registry/metrika-read.ts:31-44` | Stat v1 behavioral & conversion slices (`date`, `campaign`, `landing_page`, `device`, `geo`, `goal`) for Direct traffic (`fetchMetrikaDirectStats`) |
+| `yandex_direct_metrika_reconcile` | `packages/yandex-seo/src/registry/metrika-read.ts:46-59` | Cross-platform Direct clicks/conversions vs Metrika visits/goals reconciliation with auto-resolved `CounterIds` and cliff detection (`detectTrackingDivergence`) |
+
+## Shared foundation (`direct-batch`, `direct-reports`, `metrika-analytics`)
+
+- **`direct-batch.ts`** (`packages/yandex-seo/src/lib/direct-batch.ts:11-368,374-683`): enforces Direct `SelectionCriteria` batching caps (`CampaignIds`: 10, `AdGroupIds`: 1,000, `Ids`: 10,000), loops `LimitedBy` pagination in `fetchDirectPaginated`, resolves cabinet currency & minimums (`fetchAccountCurrencyAndMinimums`), converts micros (`microsToCurrency` / `currencyToMicros`), sanitizes negative keywords (`sanitizeNegativeKeyword`), and exposes level-gated `stderr` logging (`createStderrLogger`, `LOG_LEVEL` / `DEBUG`).
+- **`direct-reports.ts`** (`packages/yandex-seo/src/lib/direct-reports.ts:153-420,563`): computes deterministic Moscow-bucketed `ReportName` hashes (`buildStableReportName`), orchestrates `pollReport` with `Goals` and `AttributionModels` (`runDirectReport`), parses goal-suffixed TSV columns (`Conversions_<goalId>_<model>` / `Revenue_<goalId>_<model>` via `parseGoalMetrics`), and runs server-side grouping, filtering, sorting, and `top_n` slicing (`aggregateReportRows`).
+- **`metrika-analytics.ts`** (`packages/yandex-seo/src/lib/metrika-analytics.ts:17-46,190,432,704-830`): wraps Metrika Management v1 goals (`fetchMetrikaGoals`), Stat v1 Direct traffic queries (`fetchMetrikaDirectStats`), and daily visit-to-click cliff / blackout detection (`detectTrackingDivergence`, flagging `ZERO_METRIKA_VISITS` and `TRACKING_CLIFF_DETECTED`), using level-gated `stderr` logging (`logMetrika`).
 
 ## Package shape
 
-- `src/registry/gateways.ts` owns the tool schemas.
+- `src/registry/gateways.ts` and `src/registry/metrika-read.ts` own the gateway and typed Metrika/reconciliation tool schemas.
 - `src/lib/api-gateway.ts` handles request execution and caching.
 - `src/lib/api/` contains endpoint metadata, URL construction, cache invalidation, and Direct report helpers.
+- `src/lib/direct-batch.ts`, `src/lib/direct-reports.ts`, and `src/lib/metrika-analytics.ts` implement batch pagination, Reports v5 goal aggregation, and Metrika behavioral/reconciliation analytics.
 - `src/lib/api/direct-access.ts` stores Direct access denials in a package-owned SQLite table; see [Data model](../data-model.md).
 
 ## Internal model
@@ -90,7 +107,6 @@ The gateway maps each API name to a base URL, auth prefix, required scope, and d
 
 The request path imports `request`, JSON parsing, error types, and cache helpers from `@ohmy-seo/mcp-core` (`packages/yandex-seo/src/lib/api-gateway.ts:5-8`).
 
-<!-- lane-pilot:backlinks -->
 ## Referenced by
 
 - [Yandex Direct operations](direct-operations.md)

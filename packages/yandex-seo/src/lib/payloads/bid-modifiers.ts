@@ -36,6 +36,9 @@ export const BID_MODIFIER_GET_FIELDS: Record<string, { key: string; fields: stri
 /** ЕПК-verified adjustment types (the safe default for a get on a UnifiedCampaign). */
 export const BID_MODIFIER_EPK_TYPES = ["MOBILE", "DESKTOP", "DESKTOP_ONLY", "VIDEO"];
 
+/** All supported adjustment types for bidmodifiers.get. */
+export const BID_MODIFIER_ALL_TYPES = Object.keys(BID_MODIFIER_GET_FIELDS);
+
 /**
  * Map a friendly adjustment spec (type + fields) to the API adjustment object
  * scoped to a campaign or ad group. Shared by the set_bid_modifiers tool and the
@@ -100,7 +103,7 @@ export function buildBidModifierGetPayload(input: {
   ad_group_ids?: Array<number | string>;
   ids?: Array<number | string>;
   levels?: string[];
-  types?: string[]; // subset of BID_MODIFIER_GET_FIELDS keys; defaults to the ЕПК-verified set
+  types?: string[]; // subset of BID_MODIFIER_GET_FIELDS keys or "ALL"; defaults to the ЕПК-verified set
 }): { method: "get"; params: Record<string, unknown> } {
   const sc: Record<string, unknown> = {};
   if (input.ids && input.ids.length) sc["Ids"] = input.ids;
@@ -112,7 +115,8 @@ export function buildBidModifierGetPayload(input: {
     SelectionCriteria: sc,
     FieldNames: ["Id", "CampaignId", "AdGroupId", "Level", "Type"],
   };
-  const types = input.types && input.types.length ? input.types : BID_MODIFIER_EPK_TYPES;
+  const requestedTypes = input.types && input.types.length ? input.types : BID_MODIFIER_EPK_TYPES;
+  const types = requestedTypes.includes("ALL") ? BID_MODIFIER_ALL_TYPES : requestedTypes;
   for (const t of types) {
     const spec = BID_MODIFIER_GET_FIELDS[t];
     if (spec) params[spec.key] = spec.fields;

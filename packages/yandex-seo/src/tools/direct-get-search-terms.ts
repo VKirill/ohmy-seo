@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
 import { pollReport } from "../lib/api/reports-polling.js";
+import { createStderrLogger } from "../lib/direct-batch.js";
+import { aggregateReportRows } from "../lib/direct-reports.js";
 import { errorToMcpContent } from "@ohmy-seo/mcp-core/errors";
 import { z } from "zod";
+
+const logger = createStderrLogger("direct-stats");
 
 const DEFAULT_FIELDS = ["Query", "CampaignId", "AdGroupId", "Impressions", "Clicks", "Cost", "Conversions", "Ctr", "AvgCpc"];
 
@@ -28,6 +32,50 @@ const InputSchema = z.object({
     .array(z.string())
     .default(DEFAULT_FIELDS)
     .describe("List of field names to include in the report"),
+  goals: z
+    .array(z.number().int().positive())
+    .optional()
+    .describe("Metrika goal IDs for per-goal Conversions_<goalId> and Revenue_<goalId> columns"),
+  attribution_models: z
+    .array(z.string().min(1))
+    .optional()
+    .describe("Attribution models (e.g. ['LSC', 'FC', 'AUTO'])"),
+  aggregate: z
+    .boolean()
+    .default(false)
+    .describe("Collapse rows by Query + CampaignId, convert micros to currency units, and compute summary/rates"),
+  zero_conversions_only: z
+    .boolean()
+    .optional()
+    .describe("When aggregating/filtering, keep only rows with 0 conversions"),
+  min_impressions: z
+    .number()
+    .int()
+    .nonnegative()
+    .optional()
+    .describe("Minimum impressions filter (activates aggregated output)"),
+  min_clicks: z
+    .number()
+    .int()
+    .nonnegative()
+    .optional()
+    .describe("Minimum clicks filter (activates aggregated output)"),
+  min_cost: z
+    .number()
+    .nonnegative()
+    .optional()
+    .describe("Minimum cost filter in currency units (activates aggregated output)"),
+  sort_by: z
+    .enum(["cost", "clicks", "impressions", "conversions", "ctr", "avg_cpc", "cpa", "avg_impression_position"])
+    .optional()
+    .describe("Sort field for aggregated rows (default: cost)"),
+  limit: z
+    .number()
+    .int()
+    .positive()
+    .max(500)
+    .optional()
+    .describe("Max aggregated rows to return (default 100 when aggregate or filters are active)"),
   account: z
     .string()
     .min(1)
@@ -61,7 +109,7 @@ export function searchTermsReportName(params: Record<string, unknown>, clientLog
   return `search-terms-${hash}`;
 }
 
-export async function runDirectGetSearchTerms(input: z.infer<typeof InputSchema>) {
+export async function runDirectGetSearchTerms(input: z.input<typeof InputSchema>) {
   const parsed = InputSchema.parse(input);
 
   if (parsed.date_range_type === "CUSTOM_DATE" && (!parsed.date_from || !parsed.date_to)) {
@@ -75,16 +123,25 @@ export async function runDirectGetSearchTerms(input: z.infer<typeof InputSchema>
     };
   }
 
+  const selectionCriteria: Record<string, unknown> = {
+    Filter: [
+      {
+        Field: "CampaignId",
+        Operator: "IN",
+        Values: parsed.campaign_ids.map(String),
+      },
+    ],
+  };
+
+  if (parsed.date_range_type === "CUSTOM_DATE") {
+    // Reports API expects DateFrom/DateTo inside SelectionCriteria, not at the
+    // top level of params (top-level → error 8000 "unknown field DateFrom").
+    selectionCriteria.DateFrom = parsed.date_from;
+    selectionCriteria.DateTo = parsed.date_to;
+  }
+
   const params: Record<string, unknown> = {
-    SelectionCriteria: {
-      Filter: [
-        {
-          Field: "CampaignId",
-          Operator: "IN",
-          Values: parsed.campaign_ids.map(String),
-        },
-      ],
-    },
+    SelectionCriteria: selectionCriteria,
     FieldNames: parsed.field_names,
     ReportType: "SEARCH_QUERY_PERFORMANCE_REPORT",
     DateRangeType: parsed.date_range_type,
@@ -93,34 +150,104 @@ export async function runDirectGetSearchTerms(input: z.infer<typeof InputSchema>
     IncludeDiscount: "NO",
   };
 
-  if (parsed.date_range_type === "CUSTOM_DATE") {
-    // Reports API expects DateFrom/DateTo inside SelectionCriteria, not at the
-    // top level of params (top-level → error 8000 "unknown field DateFrom").
-    const sc = (params.SelectionCriteria ?? {}) as Record<string, unknown>;
-    sc.DateFrom = parsed.date_from;
-    sc.DateTo = parsed.date_to;
-    params.SelectionCriteria = sc;
+  if (parsed.goals && parsed.goals.length > 0) {
+    params.Goals = parsed.goals;
+  }
+  if (parsed.attribution_models && parsed.attribution_models.length > 0) {
+    params.AttributionModels = parsed.attribution_models;
   }
 
-  params.ReportName = parsed.report_name ?? searchTermsReportName(params, parsed.client_login);
+  const reportName = parsed.report_name ?? searchTermsReportName(params, parsed.client_login);
+  params.ReportName = reportName;
+
+  const hasFilters =
+    parsed.zero_conversions_only === true ||
+    parsed.min_impressions !== undefined ||
+    parsed.min_clicks !== undefined ||
+    parsed.min_cost !== undefined;
+  const shouldAggregate =
+    parsed.aggregate || hasFilters || parsed.sort_by !== undefined || parsed.limit !== undefined;
+
+  logger.debug("Requesting Direct search terms report", {
+    report_name: reportName,
+    campaign_count: parsed.campaign_ids.length,
+    date_range_type: parsed.date_range_type,
+    goals_count: parsed.goals?.length ?? 0,
+    attribution_models_count: parsed.attribution_models?.length ?? 0,
+    aggregate: shouldAggregate,
+  });
+
   const body = { params };
 
   try {
     const result = await pollReport({ body, accountLabel: parsed.account, clientLogin: parsed.client_login });
     const meta = { report_name: result.report_name, attempts: result.attempts, total_wait_ms: result.total_wait_ms };
-    const payload = result.ok
-      ? { search_terms: result.rows ?? [], ok: true, ...meta }
-      : result.pending
-        // No search_terms key: a report still being built must not read as an empty one.
-        ? {
-            ok: false,
-            pending: true,
-            retry_after_ms: result.retry_after_ms,
-            message: "Report is still being built. Repeat the call with the same report_name after retry_after_ms.",
-            ...meta,
-          }
-        // Keep Direct's status and error body so a failed report never reads as an empty one.
-        : { search_terms: [], ok: false, status: result.status, error_code: result.error_code, error: result.error, ...meta };
+
+    let payload: Record<string, unknown>;
+    if (result.ok) {
+      const rawRows = result.rows ?? [];
+      if (shouldAggregate) {
+        const agg = aggregateReportRows(rawRows, {
+          group_by: ["Query", "CampaignId"],
+          goals: parsed.goals,
+          currency_units: true,
+          filters: {
+            zero_conversions_only: parsed.zero_conversions_only,
+            min_impressions: parsed.min_impressions,
+            min_clicks: parsed.min_clicks,
+            min_cost: parsed.min_cost,
+          },
+          sort_by: parsed.sort_by,
+          top_n: parsed.limit ?? 100,
+        });
+        logger.info("Direct search terms report aggregated", {
+          report_name: result.report_name ?? reportName,
+          raw_rows: rawRows.length,
+          total_rows: agg.total_rows,
+          returned_rows: agg.returned_rows,
+          truncated_count: agg.truncated_count,
+        });
+        payload = {
+          ok: true,
+          aggregated: true,
+          summary: agg.summary,
+          search_terms: agg.rows,
+          total_rows: agg.total_rows,
+          truncated_count: agg.truncated_count,
+          ...meta,
+        };
+      } else {
+        logger.info("Direct search terms report ready", {
+          report_name: result.report_name ?? reportName,
+          rows: rawRows.length,
+          attempts: result.attempts,
+        });
+        payload = { search_terms: rawRows, ok: true, ...meta };
+      }
+    } else if (result.pending) {
+      logger.warn("Direct search terms report pending", {
+        report_name: result.report_name ?? reportName,
+        retry_after_ms: result.retry_after_ms,
+        attempts: result.attempts,
+      });
+      // No search_terms key: a report still being built must not read as an empty one.
+      payload = {
+        ok: false,
+        pending: true,
+        retry_after_ms: result.retry_after_ms,
+        message: "Report is still being built. Repeat the call with the same report_name after retry_after_ms.",
+        ...meta,
+      };
+    } else {
+      logger.error("Direct search terms report failed", {
+        report_name: result.report_name ?? reportName,
+        status: result.status,
+        error_code: result.error_code,
+      });
+      // Keep Direct's status and error body so a failed report never reads as an empty one.
+      payload = { search_terms: [], ok: false, status: result.status, error_code: result.error_code, error: result.error, ...meta };
+    }
+
     return {
       ...(result.ok || result.pending ? {} : { isError: true as const }),
       content: [
@@ -131,6 +258,10 @@ export async function runDirectGetSearchTerms(input: z.infer<typeof InputSchema>
       ],
     };
   } catch (e) {
+    logger.error("Direct search terms request threw error", {
+      report_name: reportName,
+      error: e instanceof Error ? e.message : String(e),
+    });
     return errorToMcpContent(e);
   }
 }
